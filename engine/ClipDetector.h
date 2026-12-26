@@ -51,9 +51,9 @@ public:
 
     ClipResults results (CeilingMode mode, double manualCeilingDb) const noexcept;
 
-    /** Livello di plateau più frequente senza il controllo dello spigolo.
-        Restituisce false se non c'è alcun plateau. */
-    bool suggestCeiling (double& ceilingDb) const noexcept;
+    /** Livello di plateau più frequente (pesato per durata) su tutti i canali,
+        senza il controllo dello spigolo. Restituisce false se non ci sono plateau. */
+    static bool suggestCeiling (const ClipDetector* channels, int numChannels, double& ceilingDb) noexcept;
 
 private:
     using Counter = std::atomic<std::uint64_t>;
@@ -94,6 +94,7 @@ private:
     };
 
     static double binCentreDb (int bin) noexcept;
+    bool resetPending() const noexcept;
     void clearAll() noexcept;
     void processSample (float x) noexcept;
     void startPlateau() noexcept;
@@ -101,7 +102,7 @@ private:
     void endPlateau() noexcept;
     float medianOfPlateau() noexcept;
 
-    double sampleRate = 48000.0;
+    std::atomic<double> sampleRate { 48000.0 };
     int k = 3;
     float flatTolerance = 2.0e-4f;
 

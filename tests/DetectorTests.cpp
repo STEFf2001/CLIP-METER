@@ -251,7 +251,7 @@ void testSilence()
     // Reset: vale subito per chi legge, anche se l'audio è fermo.
     d.requestReset();
     double suggested = 0.0;
-    check (! d.results (CeilingMode::automatic, 0.0).hasSignal && ! d.suggestCeiling (suggested), "reset ad audio fermo");
+    check (! d.results (CeilingMode::automatic, 0.0).hasSignal && ! ClipDetector::suggestCeiling (&d, 1, suggested), "reset ad audio fermo");
     feed (d, audio, 512);
     check (same (once, d.results (CeilingMode::automatic, 0.0)), "reset completo");
 }
@@ -297,7 +297,7 @@ void testManualAndSuggest()
     feed (d, sub.render(), 512);
     double suggested = 0.0;
     check (! d.results (CeilingMode::automatic, 0.0).clippingDetected, "AUTO su sub pulito");
-    check (d.suggestCeiling (suggested) && std::abs (suggested - toDb (0.9)) <= 0.05, "Suggerisci");
+    check (ClipDetector::suggestCeiling (&d, 1, suggested) && std::abs (suggested - toDb (0.9)) <= 0.05, "Suggerisci");
 
     const auto manual = d.results (CeilingMode::manual, suggested);
     const auto threshold = std::pow (10.0, suggested / 20.0) * 0.985;

@@ -86,8 +86,8 @@ ClipDetector::ClipDetector() : stats (std::make_unique<Statistics>())
 
 void ClipDetector::prepare (double newSampleRate)
 {
-    sampleRate = newSampleRate;
-    const auto r = sampleRate / 48000.0;
+    sampleRate.store (newSampleRate, relaxed);
+    const auto r = newSampleRate / 48000.0;
     k = std::min (maxK, std::max (3, (int) std::lround (3.0 * r)));
     flatTolerance = (float) (2.0e-4 / r);
     resetsDone.store (resetsRequested.load (std::memory_order_acquire), std::memory_order_release);
@@ -107,6 +107,11 @@ void ClipDetector::discontinuity() noexcept
     position = 0;
     plateauLength = 0;
     finished.samplesToWait = 0;
+}
+
+bool ClipDetector::resetPending() const noexcept
+{
+    return resetsDone.load (std::memory_order_acquire) != resetsRequested.load (std::memory_order_acquire);
 }
 
 void ClipDetector::requestReset() noexcept
@@ -223,7 +228,10 @@ void ClipDetector::addToPlateau (float magnitude) noexcept
 
 void ClipDetector::endPlateau() noexcept
 {
-    if (plateauLength >= (std::uint64_t) k)
+    // Servono almeno K coppie piatte, quindi K+1 campioni. Con K campioni, a
+    // 44,1 e 48 kHz basterebbero due coppie: capita per caso con un po' di
+    // rumore, e sulle cime tonde delle sinusoidi pulite tra 106 e 152 Hz.
+    if (plateauLength > (std::uint64_t) k)
     {
         const auto level = medianOfPlateau();
         const auto bin = (int) std::floor ((toDb (level) - minCeilingDb) * plateauBinsPerDb);
@@ -260,9 +268,10 @@ double ClipDetector::binCentreDb (int bin) noexcept
 ClipResults ClipDetector::results (CeilingMode mode, double manualCeilingDb) const noexcept
 {
     ClipResults r;
+    const auto rate = sampleRate.load (relaxed);
 
     // Reset richiesto ma non ancora eseguito (per esempio ad audio fermo).
-    if (resetsDone.load (std::memory_order_acquire) != resetsRequested.load (std::memory_order_acquire))
+    if (resetPending())
         return r;
 
     const auto analysed = stats->analysedSamples.load (relaxed);
@@ -271,7 +280,7 @@ ClipResults ClipDetector::results (CeilingMode mode, double manualCeilingDb) con
         return r;
 
     r.hasSignal = true;
-    r.analysedSeconds = (double) analysed / sampleRate;
+    r.analysedSeconds = (double) analysed / rate;
     r.samplePeak = stats->peak.load (relaxed);
 
     const bool isAuto = mode == CeilingMode::automatic;
@@ -317,7 +326,7 @@ ClipResults ClipDetector::results (CeilingMode mode, double manualCeilingDb) con
         return r;
     }
 
-    r.longestPlateauMs = 1000.0 * (double) r.longestPlateauSamples / sampleRate;
+    r.longestPlateauMs = 1000.0 * (double) r.longestPlateauSamples / rate;
 
     const auto thresholdDb = r.ceilingDb + toDb (clipThresholdRatio);
     const auto firstBin = std::max (0, (int) std::ceil ((thresholdDb - minLevelDb) * levelBinsPerDb));
@@ -330,17 +339,30 @@ ClipResults ClipDetector::results (CeilingMode mode, double manualCeilingDb) con
     return r;
 }
 
-bool ClipDetector::suggestCeiling (double& ceilingDb) const noexcept
+bool ClipDetector::suggestCeiling (const ClipDetector* channels, int numChannels, double& ceilingDb) noexcept
 {
-    if (resetsDone.load (std::memory_order_acquire) != resetsRequested.load (std::memory_order_acquire))
+    int best = -1;
+    std::uint64_t bestWeight = 0;
+
+    for (int bin = 0; bin < numPlateauBins; ++bin)
+    {
+        std::uint64_t weight = 0;
+
+        for (int ch = 0; ch < numChannels; ++ch)
+            if (! channels[ch].resetPending())
+                weight += channels[ch].stats->all.samples[(std::size_t) bin].load (relaxed);
+
+        if (weight > bestWeight)
+        {
+            bestWeight = weight;
+            best = bin;
+        }
+    }
+
+    if (best < 0)
         return false;
 
-    const auto bin = stats->all.heaviestBin();
-
-    if (bin < 0)
-        return false;
-
-    ceilingDb = binCentreDb (bin);
+    ceilingDb = binCentreDb (best);
     return true;
 }
 
