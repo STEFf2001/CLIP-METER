@@ -1,0 +1,62 @@
+cmake_minimum_required(VERSION 3.22)
+
+# Vanno impostati prima di project(): da lì CMake configura il compilatore.
+set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Binario universale")
+set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "macOS minimo")
+
+project(ClipMeter VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+include(FetchContent)
+FetchContent_Declare(JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG        9.0.7
+    GIT_SHALLOW    ON)
+FetchContent_MakeAvailable(JUCE)
+
+# ATTENZIONE: PLUGIN_MANUFACTURER_CODE e PLUGIN_CODE identificano il plugin
+# nei progetti Logic. Se cambiano, i progetti salvati non lo ritrovano più.
+# Il workflow li legge dall'Info.plist, quindi sono definiti solo qui.
+juce_add_plugin(ClipMeter
+    FORMATS                     AU
+    PRODUCT_NAME                "ClipMeter"
+    PLUGIN_NAME                 "Clip Meter"
+    DESCRIPTION                 "Metering passante: l'audio non viene modificato"
+    COMPANY_NAME                "steff2001"
+    BUNDLE_ID                   com.steff2001.clipmeter
+    PLUGIN_MANUFACTURER_CODE    Stef
+    PLUGIN_CODE                 Clmt
+    AU_MAIN_TYPE                kAudioUnitType_Effect
+    IS_SYNTH                    FALSE
+    NEEDS_MIDI_INPUT            FALSE
+    NEEDS_MIDI_OUTPUT           FALSE
+    COPY_PLUGIN_AFTER_BUILD     FALSE)
+
+target_sources(ClipMeter PRIVATE
+    src/PluginEditor.cpp
+    src/PluginProcessor.cpp)
+
+target_compile_definitions(ClipMeter PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+
+target_link_libraries(ClipMeter
+    PRIVATE
+        juce::juce_audio_utils
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
+
+# Test: usa lo stesso codice compilato del plugin, senza ricompilare JUCE.
+enable_testing()
+add_executable(ClipMeterTests tests/PassthroughTests.cpp)
+target_include_directories(ClipMeterTests PRIVATE
+    src $<TARGET_PROPERTY:ClipMeter,INCLUDE_DIRECTORIES>)
+target_compile_definitions(ClipMeterTests PRIVATE
+    $<TARGET_PROPERTY:ClipMeter,COMPILE_DEFINITIONS>)
+target_link_libraries(ClipMeterTests PRIVATE ClipMeter)
+add_test(NAME passthrough COMMAND ClipMeterTests)

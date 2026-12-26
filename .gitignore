@@ -1,0 +1,8 @@
+build*/
+.DS_Store
+# I file audio servono solo per prove locali: mai nel repository.
+*.wav
+*.aif
+*.aiff
+*.flac
+*.mp3

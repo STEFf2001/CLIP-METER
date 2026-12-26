@@ -1,0 +1,69 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Versioni degli strumenti
+        run: |
+          sw_vers
+          xcodebuild -version
+          cmake --version
+
+      - name: Configurazione
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compilazione
+        run: cmake --build build --parallel "$(sysctl -n hw.ncpu)"
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --no-tests=error
+
+      - name: Firma ad-hoc e controllo del binario universale
+        run: |
+          COMPONENT="$PWD/build/ClipMeter_artefacts/Release/AU/ClipMeter.component"
+          codesign --force --deep --sign - "$COMPONENT"
+          codesign --verify --deep --strict --verbose=2 "$COMPONENT"
+          lipo "$COMPONENT/Contents/MacOS/ClipMeter" -verify_arch arm64 x86_64
+          lipo -info "$COMPONENT/Contents/MacOS/ClipMeter"
+          echo "COMPONENT=$COMPONENT" >> "$GITHUB_ENV"
+
+      - name: Installazione e auval
+        run: |
+          DEST="$HOME/Library/Audio/Plug-Ins/Components"
+          mkdir -p "$DEST"
+          ditto "$COMPONENT" "$DEST/ClipMeter.component"
+
+          # Riavvia il registro degli Audio Unit, così vede il nuovo componente.
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+
+          # I codici vengono letti dal plugin: sono definiti solo in CMakeLists.txt.
+          PLIST="$DEST/ClipMeter.component/Contents/Info.plist"
+          read_code() { /usr/libexec/PlistBuddy -c "Print :AudioComponents:0:$1" "$PLIST"; }
+          TYPE=$(read_code type); CODE=$(read_code subtype); MANU=$(read_code manufacturer)
+          test "$TYPE" = "aufx"
+
+          auval -v "$TYPE" "$CODE" "$MANU"
+
+      - name: Zip
+        run: ditto -c -k --keepParent "$COMPONENT" ClipMeter.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ClipMeter.zip
+          archive: false
+          if-no-files-found: error
