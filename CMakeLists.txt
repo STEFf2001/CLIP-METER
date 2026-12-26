@@ -17,6 +17,11 @@ FetchContent_Declare(JUCE
     GIT_SHALLOW    ON)
 FetchContent_MakeAvailable(JUCE)
 
+# Motore di misura: C++ puro, senza JUCE né interfaccia.
+add_library(ClipMeterEngine STATIC engine/ClipDetector.cpp)
+target_include_directories(ClipMeterEngine PUBLIC engine)
+set_target_properties(ClipMeterEngine PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # ATTENZIONE: PLUGIN_MANUFACTURER_CODE e PLUGIN_CODE identificano il plugin
 # nei progetti Logic. Se cambiano, i progetti salvati non lo ritrovano più.
 # Il workflow li legge dall'Info.plist, quindi sono definiti solo qui.
@@ -60,3 +65,7 @@ target_compile_definitions(ClipMeterTests PRIVATE
     $<TARGET_PROPERTY:ClipMeter,COMPILE_DEFINITIONS>)
 target_link_libraries(ClipMeterTests PRIVATE ClipMeter)
 add_test(NAME passthrough COMMAND ClipMeterTests)
+
+add_executable(DetectorTests tests/DetectorTests.cpp)
+target_link_libraries(DetectorTests PRIVATE ClipMeterEngine)
+add_test(NAME detector COMMAND DetectorTests)
