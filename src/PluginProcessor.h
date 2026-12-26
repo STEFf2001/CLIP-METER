@@ -2,6 +2,11 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "ClipDetector.h"
+
+#include <array>
+#include <atomic>
+
 class ClipMeterProcessor final : public juce::AudioProcessor
 {
 public:
@@ -9,6 +14,7 @@ public:
 
     void prepareToPlay (double sampleRate, int maximumBlockSize) override;
     void releaseResources() override {}
+    void reset() override;
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
 
     using AudioProcessor::processBlock;
@@ -28,10 +34,28 @@ public:
     const juce::String getProgramName (int) override            { return {}; }
     void changeProgramName (int, const juce::String&) override  {}
 
-    // Nessuna impostazione da salvare nel progetto, per ora.
-    void getStateInformation (juce::MemoryBlock&) override      {}
-    void setStateInformation (const void*, int) override        {}
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    // Per l'interfaccia: si possono chiamare in qualsiasi momento.
+    clipmeter::ClipResults getResults (int channel) const;
+    bool isManual() const;
+    void resetMeasurement();
+
+    /** Imposta il ceiling MANUAL al livello proposto. False se non c'è una proposta. */
+    bool applySuggestedCeiling();
+
+    static constexpr int maxChannels = 2;
+    static constexpr const char* modeId = "mode";
+    static constexpr const char* ceilingId = "manualCeiling";
+
+    juce::AudioProcessorValueTreeState parameters;
 
 private:
+    std::array<clipmeter::ClipDetector, maxChannels> detectors;
+    std::atomic<bool> streamInterrupted { false };
+    double preparedSampleRate = 0.0;
+    int preparedChannels = 0;
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ClipMeterProcessor)
 };

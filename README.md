@@ -3,8 +3,32 @@
 Plugin Audio Unit per Logic Pro (macOS) dedicato al metering. È **passante**:
 l'uscita è identica all'ingresso e la latenza è 0.
 
-Versione attuale: 0.1.0, solo lo scheletro. Mostra nome e versione, non misura
-ancora nulla.
+Versione attuale: 0.2.0, con il rilevamento del clipping.
+
+## Uso
+
+Il clipping appare come cime piatte nell'onda. Il plugin le cerca a qualsiasi
+livello, anche sotto 0 dBFS, per esempio dopo un abbassamento di volume.
+
+- **AUTO** trova da solo il livello di taglio (*ceiling*) di ogni canale. Se le
+  cime piatte sono meno di una al secondo mostra "nessun clipping rilevato".
+- **MANUAL** usa il ceiling che scegli tu: trascina la barra, oppure doppio clic
+  per scrivere il valore. Conta tutte le cime piatte vicine a quel livello.
+- **Suggerisci** (in MANUAL) propone il livello più frequente. Serve per
+  materiale ricampionato o rielaborato; sui sub puri può sbagliare.
+- **RESET** azzera la misura. Usalo quando cambi brano.
+
+| Voce | Significato |
+|---|---|
+| Clip | campioni sopra il 98,5% del ceiling, sul totale ascoltato |
+| Ceiling | livello di taglio, con precisione di 0,025 dB |
+| Plateau al secondo | cime piatte entro 0,15 dB dal ceiling |
+| Plateau più lungo | la più lunga di queste, in campioni e millisecondi |
+| Sample peak | campione più alto |
+
+**Limiti:** onde quadre e suoni sintetici a cime piatte sono indistinguibili dal
+clipping. Un basso pulito con un suono debole sopra può dare falsi positivi,
+soprattutto a 44,1 e 48 kHz.
 
 ## Installazione
 

@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Binario universale")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "macOS minimo")
 
-project(ClipMeter VERSION 0.1.0 LANGUAGES C CXX)
+project(ClipMeter VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -50,6 +50,7 @@ target_compile_definitions(ClipMeter PUBLIC
 
 target_link_libraries(ClipMeter
     PRIVATE
+        ClipMeterEngine
         juce::juce_audio_utils
     PUBLIC
         juce::juce_recommended_config_flags
@@ -58,13 +59,13 @@ target_link_libraries(ClipMeter
 
 # Test: usa lo stesso codice compilato del plugin, senza ricompilare JUCE.
 enable_testing()
-add_executable(ClipMeterTests tests/PassthroughTests.cpp)
+add_executable(ClipMeterTests tests/PluginTests.cpp)
 target_include_directories(ClipMeterTests PRIVATE
     src $<TARGET_PROPERTY:ClipMeter,INCLUDE_DIRECTORIES>)
 target_compile_definitions(ClipMeterTests PRIVATE
     $<TARGET_PROPERTY:ClipMeter,COMPILE_DEFINITIONS>)
 target_link_libraries(ClipMeterTests PRIVATE ClipMeter)
-add_test(NAME passthrough COMMAND ClipMeterTests)
+add_test(NAME plugin COMMAND ClipMeterTests)
 
 add_executable(DetectorTests tests/DetectorTests.cpp)
 target_link_libraries(DetectorTests PRIVATE ClipMeterEngine)
