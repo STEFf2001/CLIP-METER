@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Binario universale")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "macOS minimo")
 
-project(ClipMeter VERSION 0.4.0 LANGUAGES C CXX)
+project(ClipMeter VERSION 0.5.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,7 +18,7 @@ FetchContent_Declare(JUCE
 FetchContent_MakeAvailable(JUCE)
 
 # Motore di misura: C++ puro, senza JUCE né interfaccia.
-add_library(ClipMeterEngine STATIC engine/ClipDetector.cpp engine/LoudnessMeter.cpp)
+add_library(ClipMeterEngine STATIC engine/ClipDetector.cpp engine/LoudnessMeter.cpp engine/StereoMeter.cpp)
 target_include_directories(ClipMeterEngine PUBLIC engine)
 set_target_properties(ClipMeterEngine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
@@ -46,7 +46,8 @@ target_sources(ClipMeter PRIVATE
     src/PluginEditor.cpp
     src/PluginProcessor.cpp
     src/ScopeFeed.cpp
-    src/ScopeViews.cpp)
+    src/ScopeViews.cpp
+    src/StereoPage.cpp)
 
 target_compile_definitions(ClipMeter PUBLIC
     JUCE_WEB_BROWSER=0
@@ -79,3 +80,7 @@ find_package(Threads REQUIRED)
 add_executable(LoudnessTests tests/LoudnessTests.cpp)
 target_link_libraries(LoudnessTests PRIVATE ClipMeterEngine Threads::Threads)
 add_test(NAME loudness COMMAND LoudnessTests)
+
+add_executable(StereoTests tests/StereoTests.cpp)
+target_link_libraries(StereoTests PRIVATE ClipMeterEngine)
+add_test(NAME stereo COMMAND StereoTests)

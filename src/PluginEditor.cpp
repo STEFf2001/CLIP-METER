@@ -8,7 +8,7 @@ const juce::Identifier tabProperty { "tab" };
 }
 
 ClipMeterEditor::ClipMeterEditor (ClipMeterProcessor& p)
-    : AudioProcessorEditor (p), owner (p), clipPage (p), loudnessPage (p)
+    : AudioProcessorEditor (p), owner (p), clipPage (p), loudnessPage (p), stereoPage (p)
 {
     setOpaque (true);
 
@@ -21,7 +21,7 @@ ClipMeterEditor::ClipMeterEditor (ClipMeterProcessor& p)
         addAndMakeVisible (button);
     };
 
-    const char* names[numTabs] { "Clipping", "Loudness" };
+    const char* names[numTabs] { "Clipping", "Loudness", "Stereo" };
 
     for (int tab = 0; tab < numTabs; ++tab)
     {
@@ -38,6 +38,7 @@ ClipMeterEditor::ClipMeterEditor (ClipMeterProcessor& p)
     {
         owner.resetMeasurement();
         clipPage.clearViews();
+        stereoPage.clearViews();
         update (true);
     };
 
@@ -48,6 +49,7 @@ ClipMeterEditor::ClipMeterEditor (ClipMeterProcessor& p)
 
     addChildComponent (clipPage);
     addChildComponent (loudnessPage);
+    addChildComponent (stereoPage);
     clipPage.onHeightChange = [this] { updateSize(); };
     showTab (juce::jlimit (0, numTabs - 1, (int) owner.parameters.state.getProperty (tabProperty, 0)));
 
@@ -64,6 +66,9 @@ void ClipMeterEditor::timerCallback()
 void ClipMeterEditor::update (bool includingNumbers)
 {
     clipPage.update (includingNumbers);
+
+    if (currentTab == stereoTab)
+        stereoPage.update (includingNumbers);
 
     if (includingNumbers)
     {
@@ -98,6 +103,8 @@ void ClipMeterEditor::showTab (int tab)
 
     clipPage.setVisible (tab == clippingTab);
     loudnessPage.setVisible (tab == loudnessTab);
+    stereoPage.setVisible (tab == stereoTab);
+    owner.scope.setGoniometerEnabled (tab == stereoTab);
     updateSize();
     update (true);
 }
@@ -105,7 +112,8 @@ void ClipMeterEditor::showTab (int tab)
 void ClipMeterEditor::updateSize()
 {
     const auto pageHeight = currentTab == clippingTab ? clipPage.getPreferredHeight()
-                                                      : LoudnessPage::preferredHeight;
+                          : currentTab == loudnessTab ? LoudnessPage::preferredHeight
+                                                      : StereoPage::preferredHeight;
     setSize (editorWidth, 2 * marginY + headerHeight + tabsHeight + tabsGap + pageHeight);
     resized();
 }
@@ -118,7 +126,7 @@ void ClipMeterEditor::resized()
     auto row = area.removeFromTop (tabsHeight);
 
     for (auto& button : tabButtons)
-        button.setBounds (row.removeFromLeft (90));
+        button.setBounds (row.removeFromLeft (80));
 
     resetButton.setBounds (row.removeFromRight (80));
     row.removeFromRight (6);
@@ -127,6 +135,7 @@ void ClipMeterEditor::resized()
     area.removeFromTop (tabsGap);
     clipPage.setBounds (area);
     loudnessPage.setBounds (area);
+    stereoPage.setBounds (area);
 }
 
 void ClipMeterEditor::paint (juce::Graphics& g)

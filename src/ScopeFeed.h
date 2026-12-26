@@ -23,6 +23,9 @@ public:
         std::array<float, maxChannels> low {}, high {};
     };
 
+    /** Una coppia di campioni per il goniometro. */
+    struct Point { float left = 0, right = 0; };
+
     /** Un plateau con i campioni intorno, per lo zoom. */
     struct Plateau
     {
@@ -51,10 +54,13 @@ public:
     void addSamples (int channel, const float* samples, int numSamples) noexcept;
     void checkPlateau (int channel, const clipmeter::ClipDetector&) noexcept;
     void finishChunk (int numSamples) noexcept;
+    void addStereo (const float* left, const float* right, int numSamples) noexcept;
 
     // Dall'interfaccia.
     void setActive (bool shouldBeActive);
     void setSelection (const Selection&) noexcept;
+    void setGoniometerEnabled (bool shouldBeEnabled);
+    int readPoints (Point* destination, int maxPoints);
     int readColumns (Column* destination, int maxColumns);
     bool readLatestPlateau (Plateau& destination);
 
@@ -85,8 +91,13 @@ private:
     Column current;
     std::array<Channel, maxChannels> channels;
 
-    std::atomic<bool> active { false }, zoomEnabled { false }, zoomNeedsEdge { true };
+    std::atomic<bool> active { false }, zoomEnabled { false }, goniometerEnabled { false }, zoomNeedsEdge { true };
     std::array<std::atomic<float>, maxChannels> zoomCeilingDb {};
+
+    static constexpr int pointsPerSecond = 12000, pointCapacity = 4096;
+    int pointCount = 0;
+    juce::AbstractFifo pointFifo { pointCapacity };
+    std::array<Point, pointCapacity> pointBuffer {};
 
     static constexpr int columnCapacity = 512, plateauCapacity = 4;
     juce::AbstractFifo columnFifo { columnCapacity }, plateauFifo { plateauCapacity };

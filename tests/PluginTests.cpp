@@ -110,7 +110,13 @@ void testMeasurement (ClipMeterProcessor& p)
     p.prepareToPlay (48000.0, 512);
     check (p.getResults (0).hasSignal, "la misura resta se l'host riprepara il plugin senza cambiamenti");
 
+    // Destro non clippato ma sincrono: correlazione alta e R più forte.
+    const auto stereo = p.getStereo();
+    check (stereo.total.correlation > 0.95 && stereo.total.difference > 0.0, "misura stereo collegata");
+    check (stereo.bands[1].hasCorrelation || stereo.bands[2].hasCorrelation, "bande stereo");
+
     p.resetMeasurement();
+    check (! p.getStereo().total.isValid, "reset della misura stereo");
     check (! clipmeter::LoudnessResults::isValid (p.getLoudness().integrated), "reset della loudness");
     check (! p.getResults (0).hasSignal && ! p.applySuggestedCeiling(), "reset");
 }
@@ -171,6 +177,15 @@ void testScope (ClipMeterProcessor& p)
     check (aligned && std::abs (plateau.samples[0]) < 0.55f
                && std::abs (plateau.samples[(size_t) plateau.numSamples - 1]) < 0.55f, "campioni dello zoom");
 
+    // Goniometro: dati solo se la sua scheda è aperta.
+    std::array<ScopeFeed::Point, 4096> points;
+    check (p.scope.readPoints (points.data(), 4096) == 0, "goniometro spento");
+    p.scope.setGoniometerEnabled (true);
+    playSine (p, 0.9f, 0.6f);
+    const auto numPoints = p.scope.readPoints (points.data(), 4096);
+    check (numPoints > 4000 && std::abs (points[10].left) <= 0.6f && ! juce::exactlyEqual (points[10].right, 0.0f),
+           "punti del goniometro: " + juce::String (numPoints));
+
     p.scope.setActive (false);
 }
 
@@ -212,6 +227,43 @@ void printCosts()
 
     std::cout << "Per 10 s di audio stereo: motore " << process.count() << " ms, grafica (tutta la finestra) "
               << paint.count() << " ms" << std::endl;
+    p.editorBeingDeleted (editor.get());
+}
+
+// Bassi in controfase, medi larghi: deve comparire l'avviso.
+void saveStereoImage (const juce::File& file)
+{
+    ClipMeterProcessor p;
+    p.setPlayConfigDetails (2, 2, 48000.0, 512);
+    p.prepareToPlay (48000.0, 512);
+    p.parameters.state.setProperty ("tab", 2, nullptr);
+    const std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditorAndMakeActive());
+    juce::Random random (3);
+    juce::MidiBuffer midi;
+    int n = 0;
+
+    for (int block = 0; block < 400; ++block)
+    {
+        juce::AudioBuffer<float> audio (2, 512);
+
+        for (int i = 0; i < 512; ++i, ++n)
+        {
+            const auto tone = [&] (double f, double phase) { return (float) std::sin (juce::MathConstants<double>::twoPi * f * n / 48000.0 + phase); };
+            const auto common = 0.25f * tone (90.0, 0.0) + 0.1f * tone (700.0, 0.0);
+            audio.setSample (0, i, common + 0.12f * tone (50.0, 0.0) + 0.1f * (random.nextFloat() - 0.5f));
+            audio.setSample (1, i, common + 0.12f * tone (50.0, 2.6) + 0.1f * (random.nextFloat() - 0.5f));
+        }
+
+        p.processBlock (audio, midi);
+
+        if (block % 3 == 0)
+            dynamic_cast<ClipMeterEditor&> (*editor).update (true);
+    }
+
+    const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 2.0f);
+    file.deleteFile();
+    juce::FileOutputStream stream (file);
+    check (juce::PNGImageFormat().writeImageToStream (image, stream), "immagine non salvata");
     p.editorBeingDeleted (editor.get());
 }
 
@@ -266,6 +318,7 @@ int main (int argc, char** argv)
         saveEditorImage (settings, folder.getChildFile ("manual.png"), 0.6f);
         measured.parameters.state.setProperty ("tab", 1, nullptr);
         saveEditorImage (measured, folder.getChildFile ("loudness.png"), 0.7f);
+        saveStereoImage (folder.getChildFile ("stereo.png"));
         printCosts();
     }
 

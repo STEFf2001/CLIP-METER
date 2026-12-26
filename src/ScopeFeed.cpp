@@ -154,7 +154,44 @@ void ScopeFeed::finishChunk (int numSamples) noexcept
     columnFill = remainder;   // così il ritmo medio resta esatto
 }
 
+void ScopeFeed::addStereo (const float* left, const float* right, int numSamples) noexcept
+{
+    if (! goniometerEnabled.load())
+        return;
+
+    // Bastano alcuni campioni sparsi: la figura è la stessa.
+    const auto interval = juce::jmax (1, (int) (sampleRate / pointsPerSecond));
+
+    for (int i = 0; i < numSamples; ++i)
+    {
+        if (++pointCount < interval)
+            continue;
+
+        pointCount = 0;
+        const Point p { left[i], right[i] };
+
+        // Il silenzio non aggiunge nulla: la figura resta ferma.
+        if (std::isfinite (p.left) && std::isfinite (p.right)
+            && juce::jmax (std::abs (p.left), std::abs (p.right)) > 1.0e-5f)
+            pointFifo.write (1).forEach ([&] (int index) { pointBuffer[(size_t) index] = p; });
+    }
+}
+
 //==============================================================================
+void ScopeFeed::setGoniometerEnabled (bool shouldBeEnabled)
+{
+    goniometerEnabled = shouldBeEnabled;
+    pointFifo.read (pointFifo.getNumReady());
+}
+
+int ScopeFeed::readPoints (Point* destination, int maxPoints)
+{
+    int count = 0;
+    pointFifo.read (juce::jmin (maxPoints, pointFifo.getNumReady()))
+        .forEach ([&] (int index) { destination[count++] = pointBuffer[(size_t) index]; });
+    return count;
+}
+
 void ScopeFeed::setActive (bool shouldBeActive)
 {
     active = shouldBeActive;

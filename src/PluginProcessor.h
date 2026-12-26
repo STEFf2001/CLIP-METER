@@ -5,6 +5,7 @@
 #include "ClipDetector.h"
 #include "LoudnessMeter.h"
 #include "ScopeFeed.h"
+#include "StereoMeter.h"
 
 #include <array>
 #include <atomic>
@@ -42,6 +43,7 @@ public:
     // Per l'interfaccia: si possono chiamare in qualsiasi momento.
     clipmeter::ClipResults getResults (int channel) const;
     clipmeter::LoudnessResults getLoudness() const    { return loudness.results(); }
+    clipmeter::StereoResults getStereo() const        { return stereo.results(); }
     bool isManual() const;
     void resetMeasurement();
 
@@ -51,6 +53,8 @@ public:
     static constexpr int maxChannels = 2;
     static constexpr const char* modeId = "mode";
     static constexpr const char* ceilingId = "manualCeiling";
+    static constexpr const char* warningLevelId = "warningCorrelation";
+    static constexpr const char* warningBandId = "warningBelow";
 
     juce::AudioProcessorValueTreeState parameters;
     ScopeFeed scope;   // onda e zoom, attivo solo a finestra aperta
@@ -58,6 +62,7 @@ public:
 private:
     std::array<clipmeter::ClipDetector, maxChannels> detectors;
     clipmeter::LoudnessMeter loudness;
+    clipmeter::StereoMeter stereo;
     std::atomic<bool> streamInterrupted { false };
     double preparedSampleRate = 0.0;
     int preparedChannels = 0;

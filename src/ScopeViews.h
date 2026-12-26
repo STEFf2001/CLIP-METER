@@ -45,6 +45,22 @@ private:
     juce::Image image;   // circolare come columns: si disegnano solo le colonne nuove
 };
 
+/** Goniometro: verticale = mono, orizzontale = controfase. */
+class GoniometerView final : public juce::Component
+{
+public:
+    GoniometerView();
+
+    void addPoints (const ScopeFeed::Point*, int count);
+    void clear();
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    juce::Image image;       // la traccia, che sfuma a ogni aggiornamento
+    float peak = 0.0f;       // la figura riempie il riquadro a qualsiasi volume
+};
+
 /** Ultimo plateau, campione per campione. */
 class PlateauView final : public juce::Component
 {

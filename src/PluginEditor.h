@@ -2,6 +2,7 @@
 
 #include "ClipPage.h"
 #include "LoudnessPage.h"
+#include "StereoPage.h"
 
 /** Finestra: intestazione, schede e RESET. Si aggiorna solo la scheda visibile. */
 class ClipMeterEditor final : public juce::AudioProcessorEditor,
@@ -17,7 +18,7 @@ public:
     void update (bool includingNumbers);
 
 private:
-    enum Tab { clippingTab, loudnessTab, numTabs };
+    enum Tab { clippingTab, loudnessTab, stereoTab, numTabs };
 
     void timerCallback() override;
     void showTab (int);
@@ -27,6 +28,7 @@ private:
     ClipMeterProcessor& owner;
     ClipPage clipPage;
     LoudnessPage loudnessPage;
+    StereoPage stereoPage;
     std::array<juce::TextButton, numTabs> tabButtons;
     juce::TextButton resetButton { "RESET" };
     juce::Label duration;

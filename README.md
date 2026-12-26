@@ -3,7 +3,7 @@
 Plugin Audio Unit per Logic Pro (macOS) dedicato al metering. È **passante**:
 l'uscita è identica all'ingresso e la latenza è 0.
 
-Versione attuale: 0.4.0, con le schede Clipping e Loudness.
+Versione attuale: 0.5.0, con le schede Clipping, Loudness e Stereo.
 
 ## Uso
 
@@ -54,6 +54,20 @@ soprattutto a 44,1 e 48 kHz.
 
 Le misure seguono ITU-R BS.1770 ed EBU R128 e a ogni build sono confrontate con
 ffmpeg (tolleranza 0,2).
+
+### Stereo
+
+| Voce | Significato |
+|---|---|
+| Correlazione | +1 canali in fase, 0 stereo ampio, sotto 0 controfase |
+| Effetto del mono | quanto cambia il volume sommando L e R: -3 dB per canali indipendenti |
+| Differenza R-L | sopra 0 è più forte il destro, sotto 0 il sinistro |
+
+La tabella ripete le misure per banda. L'avviso scatta quando la correlazione
+dei bassi scende sotto una soglia: di base 0,5 sotto i 120 Hz, modificabile in
+fondo alla scheda. Tutto è calcolato dall'ultimo RESET, tranne il goniometro e la
+barra sotto, che mostrano il momento attuale. Nel goniometro il verticale è il
+mono e l'orizzontale la controfase.
 
 ## Installazione
 

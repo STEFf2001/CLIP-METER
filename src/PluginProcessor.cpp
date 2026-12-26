@@ -14,7 +14,15 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createParameters()
         std::make_unique<juce::AudioParameterFloat> (
             juce::ParameterID { ClipMeterProcessor::ceilingId, 1 }, "Manual ceiling",
             juce::NormalisableRange<float> ((float) Detector::minCeilingDb, (float) Detector::maxCeilingDb, 0.005f),
-            0.0f, juce::AudioParameterFloatAttributes().withAutomatable (false).withLabel ("dBFS"))
+            0.0f, juce::AudioParameterFloatAttributes().withAutomatable (false).withLabel ("dBFS")),
+        std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { ClipMeterProcessor::warningLevelId, 1 }, "Correlation warning",
+            juce::NormalisableRange<float> (-1.0f, 1.0f, 0.01f), 0.5f,
+            juce::AudioParameterFloatAttributes().withAutomatable (false)),
+        std::make_unique<juce::AudioParameterChoice> (
+            juce::ParameterID { ClipMeterProcessor::warningBandId, 1 }, "Warn below",
+            juce::StringArray { "40 Hz", "60 Hz", "120 Hz", "250 Hz" }, 2,
+            juce::AudioParameterChoiceAttributes().withAutomatable (false))
     };
 }
 
@@ -39,6 +47,7 @@ void ClipMeterProcessor::prepareToPlay (double sampleRate, int)
         for (auto& detector : detectors)
             detector.prepare (sampleRate);
 
+        stereo.prepare (sampleRate);
         loudness.prepare (sampleRate, channels);
         scope.prepare (sampleRate, channels);
         preparedSampleRate = sampleRate;
@@ -78,12 +87,16 @@ void ClipMeterProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mi
         for (int ch = 0; ch < channels; ++ch)
             detectors[(size_t) ch].discontinuity();
 
+        stereo.discontinuity();
         loudness.discontinuity();
         scope.discontinuity();
     }
 
     if (channels == preparedChannels)
         loudness.process (audio.getArrayOfReadPointers(), audio.getNumSamples());
+
+    if (channels == 2)
+        stereo.process (audio.getReadPointer (0), audio.getReadPointer (1), audio.getNumSamples());
 
     if (! scope.beginBlock())
     {
@@ -92,6 +105,9 @@ void ClipMeterProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mi
 
         return;
     }
+
+    if (channels == 2)
+        scope.addStereo (audio.getReadPointer (0), audio.getReadPointer (1), audio.getNumSamples());
 
     // A finestra aperta si procede a piccoli tratti, così lo zoom vede ogni
     // plateau quando i suoi campioni sono ancora in memoria.
@@ -130,6 +146,7 @@ void ClipMeterProcessor::resetMeasurement()
         detector.requestReset();
 
     loudness.requestReset();
+    stereo.requestReset();
 }
 
 bool ClipMeterProcessor::applySuggestedCeiling()

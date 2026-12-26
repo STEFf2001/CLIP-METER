@@ -175,6 +175,74 @@ void WaveformView::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+GoniometerView::GoniometerView()
+{
+    setOpaque (true);
+}
+
+void GoniometerView::resized()
+{
+    image = juce::Image (juce::Image::ARGB, juce::jmax (1, getWidth() * 2), juce::jmax (1, getHeight() * 2), true);
+    clear();
+}
+
+void GoniometerView::clear()
+{
+    peak = 0.0f;
+    image.clear (image.getBounds());
+    repaint();
+}
+
+void GoniometerView::addPoints (const ScopeFeed::Point* points, int count)
+{
+    if (count == 0 || image.isNull())
+        return;
+
+    auto newPeak = 1.0e-4f;
+
+    for (int i = 0; i < count; ++i)
+        newPeak = juce::jmax (newPeak, std::abs (points[i].left), std::abs (points[i].right));
+
+    peak = juce::jmax (newPeak, peak * 0.98f);   // scende piano, così la figura non pulsa
+
+    image.multiplyAllAlphas (0.88f);
+    juce::Graphics g (image);
+    g.setColour (theme::wave.withAlpha (0.75f));
+
+    const auto centreX = (float) image.getWidth() * 0.5f, centreY = (float) image.getHeight() * 0.5f;
+    const auto scale = 0.46f * (float) juce::jmin (image.getWidth(), image.getHeight()) / (2.0f * peak);
+
+    for (int i = 0; i < count; ++i)
+    {
+        const auto side = points[i].right - points[i].left, mid = points[i].right + points[i].left;
+        g.fillRect (centreX + side * scale - 1.0f, centreY - mid * scale - 1.0f, 2.0f, 2.0f);
+    }
+
+    repaint();
+}
+
+void GoniometerView::paint (juce::Graphics& g)
+{
+    const auto area = getLocalBounds().toFloat();
+    g.fillAll (theme::panel);
+    g.drawImage (image, area);
+
+    // Assi: verticale mono, orizzontale controfase, diagonali i singoli canali.
+    const auto centre = area.getCentre();
+    const auto radius = 0.46f * juce::jmin (area.getWidth(), area.getHeight());
+    g.setColour (theme::dimText.withAlpha (0.35f));
+    g.drawLine (centre.x, centre.y - radius, centre.x, centre.y + radius, 0.7f);
+    g.drawLine (centre.x - radius, centre.y, centre.x + radius, centre.y, 0.7f);
+    g.drawLine (centre.x - radius / 2, centre.y - radius / 2, centre.x + radius / 2, centre.y + radius / 2, 0.7f);
+    g.drawLine (centre.x + radius / 2, centre.y - radius / 2, centre.x - radius / 2, centre.y + radius / 2, 0.7f);
+
+    g.setColour (theme::dimText);
+    g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+    g.drawText ("L", juce::Rectangle<float> (14.0f, 14.0f).withCentre (centre.translated (-radius * 0.58f, -radius * 0.58f)), juce::Justification::centred);
+    g.drawText ("R", juce::Rectangle<float> (14.0f, 14.0f).withCentre (centre.translated (radius * 0.58f, -radius * 0.58f)), juce::Justification::centred);
+}
+
+//==============================================================================
 PlateauView::PlateauView()
 {
     setOpaque (true);
