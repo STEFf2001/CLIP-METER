@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "ClipDetector.h"
+#include "LoudnessMeter.h"
 #include "ScopeFeed.h"
 
 #include <array>
@@ -40,6 +41,7 @@ public:
 
     // Per l'interfaccia: si possono chiamare in qualsiasi momento.
     clipmeter::ClipResults getResults (int channel) const;
+    clipmeter::LoudnessResults getLoudness() const    { return loudness.results(); }
     bool isManual() const;
     void resetMeasurement();
 
@@ -55,6 +57,7 @@ public:
 
 private:
     std::array<clipmeter::ClipDetector, maxChannels> detectors;
+    clipmeter::LoudnessMeter loudness;
     std::atomic<bool> streamInterrupted { false };
     double preparedSampleRate = 0.0;
     int preparedChannels = 0;

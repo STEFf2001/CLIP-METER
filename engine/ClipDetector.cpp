@@ -88,8 +88,8 @@ void ClipDetector::prepare (double newSampleRate)
     const auto r = newSampleRate / 48000.0;
     k = std::min (maxK, std::max (3, (int) std::lround (3.0 * r)));
     flatTolerance = (float) (2.0e-4 / r);
-    resetsDone.store (resetsRequested.load (std::memory_order_acquire), std::memory_order_release);
     clearAll();
+    resetRequest.perform ([] {});
 }
 
 void ClipDetector::clearAll() noexcept
@@ -107,25 +107,14 @@ void ClipDetector::discontinuity() noexcept
     finished.samplesToWait = 0;
 }
 
-bool ClipDetector::resetPending() const noexcept
-{
-    return resetsDone.load (std::memory_order_acquire) != resetsRequested.load (std::memory_order_acquire);
-}
-
 void ClipDetector::requestReset() noexcept
 {
-    resetsRequested.fetch_add (1, std::memory_order_release);
+    resetRequest.request();
 }
 
 void ClipDetector::process (const float* samples, int numSamples) noexcept
 {
-    const auto requested = resetsRequested.load (std::memory_order_acquire);
-
-    if (requested != resetsDone.load (relaxed))
-    {
-        clearAll();
-        resetsDone.store (requested, std::memory_order_release);
-    }
+    resetRequest.perform ([this] { clearAll(); });
 
     for (int i = 0; i < numSamples; ++i)
         processSample (samples[i]);
@@ -275,7 +264,7 @@ ClipResults ClipDetector::results (CeilingMode mode, double manualCeilingDb) con
     const auto rate = sampleRate.load (relaxed);
 
     // Reset richiesto ma non ancora eseguito (per esempio ad audio fermo).
-    if (resetPending())
+    if (resetRequest.isPending())
         return r;
 
     const auto analysed = stats->analysedSamples.load (relaxed);
@@ -353,7 +342,7 @@ bool ClipDetector::suggestCeiling (const ClipDetector* channels, int numChannels
         std::uint64_t weight = 0;
 
         for (int ch = 0; ch < numChannels; ++ch)
-            if (! channels[ch].resetPending())
+            if (! channels[ch].resetRequest.isPending())
                 weight += channels[ch].stats->all.samples[(std::size_t) bin].load (relaxed);
 
         if (weight > bestWeight)

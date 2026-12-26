@@ -1,0 +1,317 @@
+#include "ClipPage.h"
+
+using theme::utf8;
+using theme::number;
+using theme::dbfs;
+
+namespace
+{
+constexpr int compactHeight = 374, detailsHeight = 282;
+const juce::Identifier detailsProperty { "showDetails" };
+}
+
+ClipPage::ClipPage (ClipMeterProcessor& p)
+    : owner (p),
+      modeAttachment (*p.parameters.getParameter (ClipMeterProcessor::modeId),
+                      [this] (float value) { modeChanged (value > 0.5f); }),
+      ceilingAttachment (p.parameters, ClipMeterProcessor::ceilingId, ceilingSlider)
+{
+    for (auto* button : { &autoButton, &manualButton, &suggestButton, &detailsButton })
+    {
+        button->setColour (juce::TextButton::buttonColourId, theme::panel);
+        button->setColour (juce::TextButton::buttonOnColourId, theme::accent);
+        button->setColour (juce::TextButton::textColourOffId, theme::text);
+        button->setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+        addAndMakeVisible (button);
+    }
+
+    autoButton.setConnectedEdges (juce::Button::ConnectedOnRight);
+    manualButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    autoButton.onClick    = [this] { modeAttachment.setValueAsCompleteGesture (0.0f); };
+    manualButton.onClick  = [this] { modeAttachment.setValueAsCompleteGesture (1.0f); };
+    suggestButton.onClick = [this] { suggest(); };
+    detailsButton.onClick = [this] { showDetails (! detailsVisible); };
+
+    ceilingSlider.setColour (juce::Slider::trackColourId, theme::accent.withAlpha (0.5f));
+    ceilingSlider.setColour (juce::Slider::backgroundColourId, theme::panel);
+    ceilingSlider.setColour (juce::Slider::textBoxTextColourId, theme::text);
+
+    // Dopo l'attachment, che imposta le proprie conversioni.
+    ceilingSlider.textFromValueFunction = [] (double value) { return dbfs (value, 3); };
+    ceilingSlider.valueFromTextFunction = [] (const juce::String& text)
+    {
+        return text.replaceCharacter (',', '.').trim().getDoubleValue();
+    };
+    ceilingSlider.updateText();
+    addChildComponent (ceilingSlider);
+
+    message.setFont (juce::FontOptions (13.0f));
+    message.setBorderSize ({});
+    addAndMakeVisible (message);
+    addAndMakeVisible (waveform);
+    addChildComponent (plateauView);
+
+    owner.scope.setActive (true);
+    detailsVisible = owner.parameters.state.getProperty (detailsProperty, false);
+    modeAttachment.sendInitialUpdate();
+    showDetails (detailsVisible);
+}
+
+ClipPage::~ClipPage()
+{
+    owner.scope.setActive (false);
+}
+
+//==============================================================================
+void ClipPage::update (bool includingNumbers)
+{
+    if (includingNumbers)
+        updateNumbers();
+
+    // Anche a scheda nascosta: poche colonne alla volta, e l'onda è già
+    // pronta quando si torna qui.
+    waveform.addColumns (newColumns.data(), owner.scope.readColumns (newColumns.data(), (int) newColumns.size()));
+
+    if (owner.scope.readLatestPlateau (newPlateau) && detailsVisible)
+        plateauView.show (newPlateau, numChannels > 1);
+}
+
+void ClipPage::updateNumbers()
+{
+    const auto channels = juce::jlimit (1, ClipMeterProcessor::maxChannels, owner.getTotalNumInputChannels());
+    const bool channelsChanged = channels != numChannels;
+    numChannels = channels;
+    waveform.setNumChannels (channels);
+
+    const bool manual = owner.isManual();
+    Results results;
+    std::array<std::optional<double>, ScopeFeed::maxChannels> ceilings;
+    ScopeFeed::Selection selection;
+    selection.enabled = detailsVisible;
+    selection.needsEdge = ! manual;
+    double peak = 0.0;
+
+    for (size_t ch = 0; ch < (size_t) numChannels; ++ch)
+    {
+        const auto& r = results[ch] = owner.getResults ((int) ch);
+        peak = juce::jmax (peak, r.samplePeak);
+
+        if (r.hasCeiling)
+        {
+            ceilings[ch] = r.ceilingDb;
+            selection.ceilingDb[ch] = (float) r.ceilingDb;
+        }
+    }
+
+    waveform.setLevels (ceilings, peak);
+    owner.scope.setSelection (selection);
+
+    auto newTexts = describe (results, manual);
+
+    if (channelsChanged || ! (newTexts == texts))
+    {
+        texts = std::move (newTexts);
+        repaint (verdictArea);
+        repaint (cardsArea);
+        repaint (tableArea);
+    }
+}
+
+bool ClipPage::Texts::operator== (const Texts& o) const
+{
+    return verdict == o.verdict && verdictColour == o.verdictColour
+        && clip == o.clip && ceiling == o.ceiling && rate == o.rate && longest == o.longest && peak == o.peak;
+}
+
+ClipPage::Texts ClipPage::describe (const Results& results, bool manual) const
+{
+    Texts t;
+    const auto none = utf8 ("–");
+    bool signal = false, clipping = false;
+
+    for (size_t ch = 0; ch < (size_t) numChannels; ++ch)
+    {
+        const auto& r = results[ch];
+        signal = signal || r.hasSignal;
+        clipping = clipping || r.clippingDetected;
+
+        t.clip[ch]    = r.hasCeiling ? number (r.clipPercent, 2) + " %" : none;
+        t.ceiling[ch] = r.hasCeiling ? "ceiling " + dbfs (r.ceilingDb, 2)
+                                     : juce::String (r.hasSignal ? "nessun clipping rilevato" : "nessun segnale");
+        t.rate[ch]    = r.hasCeiling ? number (r.plateausPerSecond, 1) : none;
+        t.longest[ch] = r.hasCeiling && r.longestPlateauSamples > 0
+                            ? juce::String (r.longestPlateauSamples) + " campioni (" + number (r.longestPlateauMs, 2) + " ms)"
+                            : none;
+        t.peak[ch]    = r.hasSignal ? dbfs (juce::Decibels::gainToDecibels (r.samplePeak, -200.0), 2) : none;
+    }
+
+    if (! signal)
+    {
+        t.verdict = "In attesa di segnale";
+        t.verdictColour = theme::dimText;
+        return t;
+    }
+
+    if (manual)
+    {
+        t.verdict = "Ceiling scelto a mano";
+        t.verdictColour = theme::text;
+    }
+    else
+    {
+        t.verdict = clipping ? "Clipping rilevato" : "Nessun clipping rilevato";
+        t.verdictColour = clipping ? theme::clip : theme::good;
+    }
+
+    return t;
+}
+
+//==============================================================================
+void ClipPage::modeChanged (bool manual)
+{
+    autoButton.setToggleState (! manual, juce::dontSendNotification);
+    manualButton.setToggleState (manual, juce::dontSendNotification);
+    ceilingSlider.setVisible (manual);
+    suggestButton.setVisible (manual);
+    message.setColour (juce::Label::textColourId, theme::dimText);
+    message.setText (manual ? utf8 ("Trascina la barra o fai doppio clic per scrivere il ceiling.") : juce::String(),
+                     juce::dontSendNotification);
+    plateauView.clear();
+    updateNumbers();
+}
+
+void ClipPage::suggest()
+{
+    message.setColour (juce::Label::textColourId, theme::warning);
+    message.setText (owner.applySuggestedCeiling()
+                         ? utf8 ("Proposta senza controllo dello spigolo: sui sub puri può essere un falso positivo.")
+                         : utf8 ("Nessuna cima piatta trovata finora: fai suonare il brano e riprova."),
+                     juce::dontSendNotification);
+    updateNumbers();
+}
+
+void ClipPage::clearViews()
+{
+    waveform.clear();
+    plateauView.clear();
+    updateNumbers();
+}
+
+void ClipPage::showDetails (bool shouldShow)
+{
+    detailsVisible = shouldShow;
+    owner.parameters.state.setProperty (detailsProperty, shouldShow, nullptr);
+    detailsButton.setButtonText (shouldShow ? "Nascondi dettagli" : "Dettagli");
+    plateauView.setVisible (shouldShow);
+    updateNumbers();
+    repaint();
+
+    if (onHeightChange)
+        onHeightChange();
+}
+
+int ClipPage::getPreferredHeight() const
+{
+    return compactHeight + (detailsVisible ? detailsHeight : 0);
+}
+
+juce::String ClipPage::channelName (int channel) const
+{
+    return numChannels == 1 ? "Mono" : (channel == 0 ? "L" : "R");
+}
+
+//==============================================================================
+void ClipPage::resized()
+{
+    auto area = getLocalBounds();
+
+    auto controls = area.removeFromTop (30);
+    autoButton.setBounds (controls.removeFromLeft (70));
+    manualButton.setBounds (controls.removeFromLeft (80));
+    controls.removeFromLeft (12);
+    suggestButton.setBounds (controls.removeFromRight (100));
+    controls.removeFromRight (12);
+    ceilingSlider.setBounds (controls);
+
+    area.removeFromTop (4);
+    message.setBounds (area.removeFromTop (18));
+    area.removeFromTop (4);
+    verdictArea = area.removeFromTop (32);
+    area.removeFromTop (6);
+    cardsArea = area.removeFromTop (74);
+    area.removeFromTop (10);
+    waveform.setBounds (area.removeFromTop (160));
+    area.removeFromTop (10);
+    detailsButton.setBounds (area.removeFromTop (26).withSizeKeepingCentre (150, 26));
+    area.removeFromTop (10);
+
+    tableArea = area.removeFromTop (96);
+    area.removeFromTop (10);
+    plateauView.setBounds (area.removeFromTop (120));
+    area.removeFromTop (8);
+    noteArea = area;
+}
+
+void ClipPage::paint (juce::Graphics& g)
+{
+    g.setColour (texts.verdictColour);
+    g.setFont (juce::FontOptions (21.0f, juce::Font::bold));
+    g.drawText (texts.verdict, verdictArea, juce::Justification::centredLeft);
+
+    // Una scheda per canale: clip% in grande, ceiling sotto.
+    constexpr int gap = 10;
+    const auto cardWidth = (cardsArea.getWidth() - gap * (numChannels - 1)) / numChannels;
+
+    for (int ch = 0; ch < numChannels; ++ch)
+    {
+        auto card = cardsArea.withWidth (cardWidth).translated (ch * (cardWidth + gap), 0);
+        g.setColour (theme::panel);
+        g.fillRoundedRectangle (card.toFloat(), 6.0f);
+        card = card.reduced (14, 8);
+
+        g.setColour (theme::dimText);
+        g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+        g.drawText (channelName (ch), card, juce::Justification::topRight);
+
+        g.setColour (theme::text);
+        g.setFont (juce::FontOptions (28.0f, juce::Font::bold));
+        g.drawText (texts.clip[(size_t) ch], card.removeFromTop (36), juce::Justification::centredLeft);
+        g.setColour (theme::dimText);
+        g.setFont (juce::FontOptions (14.0f));
+        g.drawText (texts.ceiling[(size_t) ch], card, juce::Justification::centredLeft);
+    }
+
+    if (! detailsVisible)
+        return;
+
+    g.setColour (theme::panel);
+    g.fillRoundedRectangle (tableArea.toFloat(), 6.0f);
+
+    auto table = tableArea.reduced (14, 6);
+    const auto rowHeight = table.getHeight() / 4, nameWidth = 150;
+    const auto columnWidth = (table.getWidth() - nameWidth) / numChannels;
+
+    const auto drawRow = [&] (const juce::String& name, auto&& valueFor)
+    {
+        auto line = table.removeFromTop (rowHeight);
+        g.setColour (theme::dimText);
+        g.drawText (name, line.removeFromLeft (nameWidth), juce::Justification::centredLeft);
+        g.setColour (theme::text);
+
+        for (int ch = 0; ch < numChannels; ++ch)
+            g.drawText (valueFor (ch), line.removeFromLeft (columnWidth), juce::Justification::centredLeft);
+    };
+
+    g.setFont (juce::FontOptions (14.0f));
+    drawRow ({}, [&] (int ch) { return channelName (ch); });
+    drawRow ("Cime piatte al secondo", [&] (int ch) { return texts.rate[(size_t) ch]; });
+    drawRow (utf8 ("Cima piatta più lunga"), [&] (int ch) { return texts.longest[(size_t) ch]; });
+    drawRow ("Sample peak", [&] (int ch) { return texts.peak[(size_t) ch]; });
+
+    g.setColour (theme::dimText);
+    g.setFont (juce::FontOptions (12.0f));
+    g.drawFittedText (utf8 ("Limiti: onde quadre e suoni sintetici a cime piatte sono indistinguibili dal clipping. "
+                            "Un basso pulito con un suono debole sopra può dare falsi positivi, "
+                            "soprattutto a 44,1 e 48 kHz."),
+                      noteArea, juce::Justification::topLeft, 3);
+}

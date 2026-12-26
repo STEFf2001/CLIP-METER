@@ -39,6 +39,7 @@ void ClipMeterProcessor::prepareToPlay (double sampleRate, int)
         for (auto& detector : detectors)
             detector.prepare (sampleRate);
 
+        loudness.prepare (sampleRate, channels);
         scope.prepare (sampleRate, channels);
         preparedSampleRate = sampleRate;
         preparedChannels = channels;
@@ -77,8 +78,12 @@ void ClipMeterProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mi
         for (int ch = 0; ch < channels; ++ch)
             detectors[(size_t) ch].discontinuity();
 
+        loudness.discontinuity();
         scope.discontinuity();
     }
+
+    if (channels == preparedChannels)
+        loudness.process (audio.getArrayOfReadPointers(), audio.getNumSamples());
 
     if (! scope.beginBlock())
     {
@@ -123,6 +128,8 @@ void ClipMeterProcessor::resetMeasurement()
 {
     for (auto& detector : detectors)
         detector.requestReset();
+
+    loudness.requestReset();
 }
 
 bool ClipMeterProcessor::applySuggestedCeiling()

@@ -12,6 +12,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  ffmpeg:
+    name: Confronto con ffmpeg
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: g++ -std=c++17 -O3 -Wall -Wextra -Werror -pthread -Iengine tests/LoudnessTests.cpp engine/LoudnessMeter.cpp -o "$RUNNER_TEMP/LoudnessTests"
+      - run: python3 tests/compare_with_ffmpeg.py "$RUNNER_TEMP/LoudnessTests"
+
   macos:
     runs-on: macos-latest
     timeout-minutes: 45

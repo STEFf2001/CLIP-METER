@@ -3,9 +3,11 @@
 Plugin Audio Unit per Logic Pro (macOS) dedicato al metering. È **passante**:
 l'uscita è identica all'ingresso e la latenza è 0.
 
-Versione attuale: 0.3.0, con il rilevamento del clipping e l'onda.
+Versione attuale: 0.4.0, con le schede Clipping e Loudness.
 
 ## Uso
+
+### Clipping
 
 Il clipping appare come cime piatte nell'onda. Il plugin le cerca a qualsiasi
 livello, anche sotto 0 dBFS, per esempio dopo un abbassamento di volume.
@@ -37,6 +39,21 @@ più tecniche e lo zoom sull'ultima cima piatta.
 **Limiti:** onde quadre e suoni sintetici a cime piatte sono indistinguibili dal
 clipping. Un basso pulito con un suono debole sopra può dare falsi positivi,
 soprattutto a 44,1 e 48 kHz.
+
+### Loudness
+
+| Voce | Significato |
+|---|---|
+| Integrated | volume medio dall'ultimo RESET, con le parti silenziose escluse (LUFS) |
+| True peak | picco più alto, anche tra un campione e l'altro (dBTP) |
+| Short-term, Momentary | volume degli ultimi 3 e 0,4 secondi |
+| LRA | differenza tra le parti piano e forti |
+| PLR | true peak meno integrated |
+| Crest | sample peak meno volume RMS, per canale |
+| DC offset | spostamento medio dell'onda dallo zero |
+
+Le misure seguono ITU-R BS.1770 ed EBU R128 e a ogni build sono confrontate con
+ffmpeg (tolleranza 0,2).
 
 ## Installazione
 

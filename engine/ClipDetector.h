@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ResetRequest.h"
+
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -110,7 +112,6 @@ private:
     };
 
     static double binCentreDb (int bin) noexcept;
-    bool resetPending() const noexcept;
     void clearAll() noexcept;
     void processSample (float x) noexcept;
     void startPlateau() noexcept;
@@ -143,7 +144,7 @@ private:
     FoundPlateau latest;
 
     std::unique_ptr<Statistics> stats;
-    std::atomic<std::uint32_t> resetsRequested { 0 }, resetsDone { 0 };
+    ResetRequest resetRequest;
 };
 
 }

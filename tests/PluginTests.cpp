@@ -102,10 +102,16 @@ void testMeasurement (ClipMeterProcessor& p)
     check (left.clippingDetected && std::abs (left.ceilingDb + 4.437) < 0.05, "clipping a sinistra");
     check (right.hasSignal && ! right.clippingDetected, "destro pulito");
 
+    const auto loudness = p.getLoudness();
+    check (std::abs (loudness.channels[0].samplePeak + 4.437) < 0.01
+               && std::abs (loudness.channels[1].samplePeak + 1.83) < 0.01, "picchi");
+    check (loudness.integrated > -10.0 && loudness.integrated < 0.0, "loudness collegata");
+
     p.prepareToPlay (48000.0, 512);
     check (p.getResults (0).hasSignal, "la misura resta se l'host riprepara il plugin senza cambiamenti");
 
     p.resetMeasurement();
+    check (! clipmeter::LoudnessResults::isValid (p.getLoudness().integrated), "reset della loudness");
     check (! p.getResults (0).hasSignal && ! p.applySuggestedCeiling(), "reset");
 }
 
@@ -258,6 +264,8 @@ int main (int argc, char** argv)
         saveEditorImage (measured, folder.getChildFile ("auto.png"), 0.7f);
         settings.parameters.state.setProperty ("showDetails", true, nullptr);
         saveEditorImage (settings, folder.getChildFile ("manual.png"), 0.6f);
+        measured.parameters.state.setProperty ("tab", 1, nullptr);
+        saveEditorImage (measured, folder.getChildFile ("loudness.png"), 0.7f);
         printCosts();
     }
 

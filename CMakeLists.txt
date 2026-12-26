@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Binario universale")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "macOS minimo")
 
-project(ClipMeter VERSION 0.3.0 LANGUAGES C CXX)
+project(ClipMeter VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,7 +18,7 @@ FetchContent_Declare(JUCE
 FetchContent_MakeAvailable(JUCE)
 
 # Motore di misura: C++ puro, senza JUCE né interfaccia.
-add_library(ClipMeterEngine STATIC engine/ClipDetector.cpp)
+add_library(ClipMeterEngine STATIC engine/ClipDetector.cpp engine/LoudnessMeter.cpp)
 target_include_directories(ClipMeterEngine PUBLIC engine)
 set_target_properties(ClipMeterEngine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
@@ -41,6 +41,8 @@ juce_add_plugin(ClipMeter
     COPY_PLUGIN_AFTER_BUILD     FALSE)
 
 target_sources(ClipMeter PRIVATE
+    src/ClipPage.cpp
+    src/LoudnessPage.cpp
     src/PluginEditor.cpp
     src/PluginProcessor.cpp
     src/ScopeFeed.cpp
@@ -72,3 +74,8 @@ add_test(NAME plugin COMMAND ClipMeterTests)
 add_executable(DetectorTests tests/DetectorTests.cpp)
 target_link_libraries(DetectorTests PRIVATE ClipMeterEngine)
 add_test(NAME detector COMMAND DetectorTests)
+
+find_package(Threads REQUIRED)
+add_executable(LoudnessTests tests/LoudnessTests.cpp)
+target_link_libraries(LoudnessTests PRIVATE ClipMeterEngine Threads::Threads)
+add_test(NAME loudness COMMAND LoudnessTests)
