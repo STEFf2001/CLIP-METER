@@ -39,6 +39,7 @@ void ClipMeterProcessor::prepareToPlay (double sampleRate, int)
         for (auto& detector : detectors)
             detector.prepare (sampleRate);
 
+        scope.prepare (sampleRate, channels);
         preparedSampleRate = sampleRate;
         preparedChannels = channels;
     }
@@ -71,14 +72,37 @@ void ClipMeterProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mi
     const auto channels = juce::jmin (maxChannels, audio.getNumChannels());
     const bool interrupted = streamInterrupted.exchange (false);
 
-    for (int ch = 0; ch < channels; ++ch)
+    if (interrupted)
     {
-        auto& detector = detectors[(size_t) ch];
+        for (int ch = 0; ch < channels; ++ch)
+            detectors[(size_t) ch].discontinuity();
 
-        if (interrupted)
-            detector.discontinuity();
+        scope.discontinuity();
+    }
 
-        detector.process (audio.getReadPointer (ch), audio.getNumSamples());
+    if (! scope.beginBlock())
+    {
+        for (int ch = 0; ch < channels; ++ch)
+            detectors[(size_t) ch].process (audio.getReadPointer (ch), audio.getNumSamples());
+
+        return;
+    }
+
+    // A finestra aperta si procede a piccoli tratti, così lo zoom vede ogni
+    // plateau quando i suoi campioni sono ancora in memoria.
+    for (int start = 0; start < audio.getNumSamples(); start += ScopeFeed::maxChunk)
+    {
+        const auto length = juce::jmin (ScopeFeed::maxChunk, audio.getNumSamples() - start);
+
+        for (int ch = 0; ch < channels; ++ch)
+        {
+            auto& detector = detectors[(size_t) ch];
+            detector.process (audio.getReadPointer (ch, start), length);
+            scope.addSamples (ch, audio.getReadPointer (ch, start), length);
+            scope.checkPlateau (ch, detector);
+        }
+
+        scope.finishChunk (length);
     }
 }
 

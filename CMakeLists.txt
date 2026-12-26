@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Binario universale")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "macOS minimo")
 
-project(ClipMeter VERSION 0.2.0 LANGUAGES C CXX)
+project(ClipMeter VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -42,7 +42,9 @@ juce_add_plugin(ClipMeter
 
 target_sources(ClipMeter PRIVATE
     src/PluginEditor.cpp
-    src/PluginProcessor.cpp)
+    src/PluginProcessor.cpp
+    src/ScopeFeed.cpp
+    src/ScopeViews.cpp)
 
 target_compile_definitions(ClipMeter PUBLIC
     JUCE_WEB_BROWSER=0

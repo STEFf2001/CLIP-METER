@@ -3,7 +3,7 @@
 Plugin Audio Unit per Logic Pro (macOS) dedicato al metering. È **passante**:
 l'uscita è identica all'ingresso e la latenza è 0.
 
-Versione attuale: 0.2.0, con il rilevamento del clipping.
+Versione attuale: 0.3.0, con il rilevamento del clipping e l'onda.
 
 ## Uso
 
@@ -18,12 +18,20 @@ livello, anche sotto 0 dBFS, per esempio dopo un abbassamento di volume.
   materiale ricampionato o rielaborato; sui sub puri può sbagliare.
 - **RESET** azzera la misura. Usalo quando cambi brano.
 
+I valori sono il **totale di ciò che hai ascoltato dall'ultimo RESET**. Per
+misurare un brano intero premi RESET e fallo suonare una volta dall'inizio alla
+fine: le parti riascoltate vengono contate di nuovo.
+
+L'onda mostra circa gli ultimi 10 secondi, in rosso dove ci sono campioni
+contati nel clip%. Scorre solo a finestra aperta. **Dettagli** apre le misure
+più tecniche e lo zoom sull'ultima cima piatta.
+
 | Voce | Significato |
 |---|---|
 | Clip | campioni sopra il 98,5% del ceiling, sul totale ascoltato |
 | Ceiling | livello di taglio, con precisione di 0,025 dB |
-| Plateau al secondo | cime piatte entro 0,15 dB dal ceiling |
-| Plateau più lungo | la più lunga di queste, in campioni e millisecondi |
+| Cime piatte al secondo | quelle entro 0,15 dB dal ceiling |
+| Cima piatta più lunga | la più lunga di queste, in campioni e millisecondi |
 | Sample peak | campione più alto |
 
 **Limiti:** onde quadre e suoni sintetici a cime piatte sono indistinguibili dal

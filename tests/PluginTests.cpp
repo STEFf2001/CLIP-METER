@@ -2,8 +2,9 @@
 // misure collegate al motore, impostazioni salvate nel progetto.
 // Con un argomento, salva anche immagini PNG dell'interfaccia in quella cartella.
 
-#include "PluginProcessor.h"
+#include "PluginEditor.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -125,9 +126,101 @@ void testSettings (ClipMeterProcessor& p)
     check (other.isManual() && std::abs (other.getResults (0).ceilingDb - ceiling) < 0.001, "impostazioni salvate");
 }
 
-void saveEditorImage (ClipMeterProcessor& p, const juce::File& file)
+void testScope (ClipMeterProcessor& p)
+{
+    ScopeFeed::Plateau plateau;
+    std::array<ScopeFeed::Column, 512> columns;
+
+    playSine (p, 0.9f, 0.6f);
+    check (p.scope.readColumns (columns.data(), 512) == 0 && ! p.scope.readLatestPlateau (plateau),
+           "a finestra chiusa non si preparano dati");
+
+    p.scope.setActive (true);
+    ScopeFeed::Selection selection;
+    selection.enabled = true;
+    selection.ceilingDb[0] = -4.425f;
+    p.scope.setSelection (selection);
+    playSine (p, 0.9f, 0.6f);
+
+    // 200 blocchi da 512 campioni a 48 kHz = 213 colonne da 480.
+    const auto count = p.scope.readColumns (columns.data(), 512);
+    check (std::abs (count - 213) <= 1, "numero di colonne: " + juce::String (count));
+
+    float low = 0.0f, high = 0.0f, right = 0.0f;
+    for (int i = 0; i < count; ++i)
+    {
+        low = juce::jmin (low, columns[(size_t) i].low[0]);
+        high = juce::jmax (high, columns[(size_t) i].high[0]);
+        right = juce::jmax (right, columns[(size_t) i].high[1]);
+    }
+    check (std::abs (low + 0.6f) < 1.0e-6f && std::abs (high - 0.6f) < 1.0e-6f && std::abs (right - 0.81f) < 1.0e-3f,
+           "minimi e massimi");
+
+    check (p.scope.readLatestPlateau (plateau), "plateau per lo zoom");
+    check (plateau.channel == 0 && plateau.length > 200 && plateau.last - plateau.first + 1 == (int) plateau.length,
+           "estremi dello zoom");
+    bool aligned = plateau.first > 0 && plateau.last < plateau.numSamples - 1;
+    for (int i = plateau.first + 1; i < plateau.last; ++i)
+        aligned = aligned && std::abs (std::abs (plateau.samples[(size_t) i]) - 0.6f) < 1.0e-3f;
+    check (aligned && std::abs (plateau.samples[0]) < 0.55f
+               && std::abs (plateau.samples[(size_t) plateau.numSamples - 1]) < 0.55f, "campioni dello zoom");
+
+    p.scope.setActive (false);
+}
+
+// Costo indicativo, solo stampato: dipende dalla macchina.
+void printCosts()
+{
+    ClipMeterProcessor p;
+    p.setPlayConfigDetails (2, 2, 48000.0, 512);
+    p.prepareToPlay (48000.0, 512);
+    juce::Random random (1);
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> audio (2, 512);
+    const std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditorAndMakeActive());
+    juce::Image screen (juce::Image::RGB, editor->getWidth() * 2, editor->getHeight() * 2, true);
+    using Clock = std::chrono::steady_clock;
+    std::chrono::duration<double, std::milli> process {}, paint {};
+    constexpr int blocks = 940;   // circa 10 secondi
+
+    for (int b = 0, frames = 0; b < blocks; ++b)
+    {
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < 512; ++i)
+                audio.setSample (ch, i, juce::jlimit (-0.8f, 0.8f, random.nextFloat() * 2.0f - 1.0f));
+
+        auto start = Clock::now();
+        p.processBlock (audio, midi);
+        process += Clock::now() - start;
+
+        if (b % 3 == 0)
+        {
+            start = Clock::now();
+            dynamic_cast<ClipMeterEditor&> (*editor).update (++frames % 3 == 0);
+            juce::Graphics g (screen);
+            g.addTransform (juce::AffineTransform::scale (2.0f));
+            editor->paintEntireComponent (g, true);
+            paint += Clock::now() - start;
+        }
+    }
+
+    std::cout << "Per 10 s di audio stereo: motore " << process.count() << " ms, grafica (tutta la finestra) "
+              << paint.count() << " ms" << std::endl;
+    p.editorBeingDeleted (editor.get());
+}
+
+void saveEditorImage (ClipMeterProcessor& p, const juce::File& file, float limit)
 {
     const std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditorAndMakeActive());
+    auto& view = dynamic_cast<ClipMeterEditor&> (*editor);
+
+    // Suona a finestra aperta, come in Logic, con volume che cresce.
+    for (int i = 0; i < 6; ++i)
+    {
+        playSine (p, 0.35f + 0.1f * (float) i, limit);
+        view.update (true);
+    }
+
     const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 2.0f);
     file.deleteFile();
     juce::FileOutputStream stream (file);
@@ -143,8 +236,10 @@ int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
 
+    for (bool windowOpen : { false, true })
     {
         ClipMeterProcessor p;
+        p.scope.setActive (windowOpen);
 
         for (const auto& set : { juce::AudioChannelSet::mono(), juce::AudioChannelSet::stereo() })
             for (double sampleRate : { 44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0 })
@@ -152,16 +247,18 @@ int main (int argc, char** argv)
                     testPassthrough (p, set, sampleRate, blockSize);
     }
 
-    ClipMeterProcessor measured, settings;
+    ClipMeterProcessor measured, settings, scoped;
+    testScope (scoped);
     testMeasurement (measured);
-    playSine (measured, 0.9f, 0.6f);
     testSettings (settings);
 
     if (argc > 1)
     {
         const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]);
-        saveEditorImage (measured, folder.getChildFile ("auto.png"));
-        saveEditorImage (settings, folder.getChildFile ("manual.png"));
+        saveEditorImage (measured, folder.getChildFile ("auto.png"), 0.7f);
+        settings.parameters.state.setProperty ("showDetails", true, nullptr);
+        saveEditorImage (settings, folder.getChildFile ("manual.png"), 0.6f);
+        printCosts();
     }
 
     std::cout << (failures == 0 ? "Tutti i test superati" : "Test falliti") << std::endl;

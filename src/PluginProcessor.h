@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "ClipDetector.h"
+#include "ScopeFeed.h"
 
 #include <array>
 #include <atomic>
@@ -50,6 +51,7 @@ public:
     static constexpr const char* ceilingId = "manualCeiling";
 
     juce::AudioProcessorValueTreeState parameters;
+    ScopeFeed scope;   // onda e zoom, attivo solo a finestra aperta
 
 private:
     std::array<clipmeter::ClipDetector, maxChannels> detectors;

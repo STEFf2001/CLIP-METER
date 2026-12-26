@@ -24,6 +24,16 @@ struct ClipResults
     double analysedSeconds = 0.0;
 };
 
+/** Un plateau appena trovato, in posizioni contate dall'ultima discontinuità. */
+struct FoundPlateau
+{
+    std::uint64_t serial = 0;          // 0 = nessuno; cresce a ogni plateau
+    std::uint64_t endPosition = 0;     // ultimo campione
+    std::uint64_t length = 0;
+    double levelDb = 0.0;
+    bool hasEdge = false;
+};
+
 /** Rileva le cime piatte in un canale.
 
     process() e discontinuity() vanno chiamati dal thread audio: non allocano,
@@ -36,6 +46,8 @@ class ClipDetector
 public:
     static constexpr double minCeilingDb = -24.0;
     static constexpr double maxCeilingDb = 12.0;
+    static constexpr double clipThresholdRatio = 0.985;   // clip% = campioni oltre ceiling * questo
+    static constexpr double ceilingWindowDb = 0.15;       // plateau attribuiti al ceiling
 
     ClipDetector();
 
@@ -48,6 +60,10 @@ public:
     void discontinuity() noexcept;
 
     void requestReset() noexcept;
+
+    /** Solo dal thread audio. */
+    const FoundPlateau& latestPlateau() const noexcept    { return latest; }
+    std::uint64_t samplesReceived() const noexcept        { return position; }
 
     ClipResults results (CeilingMode mode, double manualCeilingDb) const noexcept;
 
@@ -124,6 +140,7 @@ private:
     bool hasSampleBefore = false;
 
     FinishedPlateau finished;
+    FoundPlateau latest;
 
     std::unique_ptr<Statistics> stats;
     std::atomic<std::uint32_t> resetsRequested { 0 }, resetsDone { 0 };

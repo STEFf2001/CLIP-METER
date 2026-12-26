@@ -12,8 +12,6 @@ constexpr auto relaxed = std::memory_order_relaxed;
 
 constexpr float  silenceThreshold    = 0.01f;
 constexpr double edgeTolerance       = 2.0e-3;
-constexpr double clipThresholdRatio  = 0.985;
-constexpr double ceilingWindowDb     = 0.15;
 constexpr double minPlateausPerSecond = 1.0;
 
 double toDb (double gain) noexcept   { return 20.0 * std::log10 (gain); }
@@ -167,8 +165,14 @@ void ClipDetector::processSample (float x) noexcept
     {
         stats->all.add (finished.bin, finished.length);
 
-        if (finished.hasEdge || std::abs (x - finished.lastSample) >= finished.edgeThreshold)
+        finished.hasEdge = finished.hasEdge
+                        || std::abs (x - finished.lastSample) >= finished.edgeThreshold;
+
+        if (finished.hasEdge)
             stats->withEdge.add (finished.bin, finished.length);
+
+        latest = { latest.serial + 1, position - (std::uint64_t) k, finished.length,
+                   binCentreDb (finished.bin), finished.hasEdge };
     }
 
     const auto previous = history[(std::size_t) ((position + historySize - 1) % historySize)];
