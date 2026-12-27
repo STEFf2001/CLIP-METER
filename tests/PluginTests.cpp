@@ -189,6 +189,177 @@ void testScope (ClipMeterProcessor& p)
     p.scope.setActive (false);
 }
 
+bool waitForReferences (ClipMeterProcessor& p, size_t count)
+{
+    for (int i = 0; i < 1000 && p.getReferences().size() < count; ++i)
+    {
+        juce::Thread::sleep (10);
+        p.collectFinishedReferences();
+    }
+
+    return p.getReferences().size() == count;
+}
+
+// Segnale con bassi, medi e rumore, clippato a 0,7.
+juce::AudioBuffer<float> makeSong (double sampleRate, double seconds, float brightness)
+{
+    juce::AudioBuffer<float> audio (2, (int) (sampleRate * seconds));
+    juce::Random random (11);
+
+    for (int i = 0; i < audio.getNumSamples(); ++i)
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            const auto tone = [&] (double f) { return (float) std::sin (juce::MathConstants<double>::twoPi * f * i / sampleRate); };
+            const auto x = 0.6f * tone (50.0) + 0.3f * tone (330.0 + 5.0 * ch) + brightness * (random.nextFloat() - 0.5f);
+            audio.setSample (ch, i, juce::jlimit (-0.7f, 0.7f, x));
+        }
+
+    return audio;
+}
+
+void play (ClipMeterProcessor& p, const juce::AudioBuffer<float>& song, double sampleRate)
+{
+    p.setPlayConfigDetails (2, 2, sampleRate, 512);
+    p.setNonRealtime (true);    // qui l'audio corre più del tempo reale, come in un bounce
+    p.prepareToPlay (sampleRate, 512);
+    juce::MidiBuffer midi;
+
+    for (int start = 0; start + 512 <= song.getNumSamples(); start += 512)
+    {
+        juce::AudioBuffer<float> block (2, 512);
+        for (int ch = 0; ch < 2; ++ch)
+            block.copyFrom (ch, 0, song, ch, start, 512);
+        p.processBlock (block, midi);
+    }
+}
+
+void writeAudio (const juce::File& file, juce::AudioFormat& format, const juce::AudioBuffer<float>& audio, double sampleRate, int bits)
+{
+    file.deleteFile();
+    std::unique_ptr<juce::OutputStream> stream (file.createOutputStream());
+    const auto writer = format.createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (sampleRate)
+                                                            .withNumChannels (2).withBitsPerSample (bits));
+    check (writer != nullptr && writer->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples()), "scrittura di " + file.getFileName());
+}
+
+void testReferences()
+{
+    const juce::TemporaryFile wav (".wav"), flac (".flac"), exported (Reference::fileExtension), broken (Reference::fileExtension);
+    const auto song = makeSong (48000.0, 6.0, 0.1f);
+    juce::WavAudioFormat wavFormat;
+    juce::FlacAudioFormat flacFormat;
+    writeAudio (wav.getFile(), wavFormat, song, 48000.0, 24);
+    writeAudio (flac.getFile(), flacFormat, song, 48000.0, 24);
+
+    ClipMeterProcessor p;
+    check (! p.captureReference(), "cattura senza segnale");
+    play (p, song, 48000.0);
+    const auto live = p.getMeasurement();
+    check (live.spectrum.isValid && Measurement::isValid (live.clipPercent), "misura completa");
+
+    // Lo stesso brano da file, a qualsiasi formato, dà le stesse misure.
+    p.addReferenceFiles ({ wav.getFile(), flac.getFile() });
+    check (waitForReferences (p, 2), "analisi dei file");
+    const std::vector<double> edges { 20, 40, 60, 120, 250, 500, 1000, 2000, 4000, 8000, 16000, 20000 };
+
+    for (const auto& r : p.getReferences())
+    {
+        const auto& m = r.measurement;
+        check (std::abs (m.lufs - live.lufs) < 0.02 && std::abs (m.truePeak - live.truePeak) < 0.02
+                   && std::abs (m.crest - live.crest) < 0.02 && std::abs (m.clipPercent - live.clipPercent) < 0.05
+                   && std::abs (m.correlation - live.correlation) < 0.01, "misure del riferimento " + r.name);
+        const auto a = m.spectrum.shares (edges), b = live.spectrum.shares (edges);
+
+        for (size_t i = 0; i < a.size(); ++i)
+            check (std::abs (10.0 * std::log10 (a[i] / b[i])) < 0.1, "banda " + juce::String ((int) i));
+
+        check (r.lossyFormat.isEmpty(), "formato senza perdita");
+    }
+
+    // Nome, cattura, selezione, esportazione.
+    check (p.captureReference() && p.getReferences().size() == 3, "cattura");
+    const auto id = p.getSelectedReference();
+    p.renameReference (id, "Il mio riferimento");
+    const auto captured = p.getReferences().back();
+    check (captured.id == id && captured.name == "Il mio riferimento", "rinomina");
+    check (captured.saveTo (exported.getFile()), "esportazione");
+    broken.getFile().replaceWithText ("<Reference version=\"1\" id=\"x\" spectrum=\"4.AAAA\"/>");
+
+    // Il progetto salvato contiene tutto; il file esportato si ricarica altrove.
+    juce::MemoryBlock state;
+    p.getStateInformation (state);
+    ClipMeterProcessor other;
+    other.setStateInformation (state.getData(), (int) state.getSize());
+    check (other.getReferences().size() == 3 && other.getSelectedReference() == id, "riferimenti nel progetto");
+    other.addReferenceFiles ({ broken.getFile(), exported.getFile() });
+    check (waitForReferences (other, 4), "riferimento importato");
+    check (other.takeReferenceError().isNotEmpty(), "file non valido segnalato");
+    const auto imported = other.getReferences().back();
+    check (imported.name == "Il mio riferimento" && imported.id != id
+               && std::abs (imported.measurement.lufs - live.lufs) < 1.0e-6, "contenuto importato");
+
+    other.removeReference (id);
+    check (other.getReferences().size() == 3 && other.getSelectedReference().isEmpty(), "eliminazione");
+
+   #if JUCE_MAC
+    // Gli MP3 li legge Core Audio, che c'è solo su macOS.
+    ClipMeterProcessor mp3;
+    mp3.addReferenceFiles ({ juce::File (TEST_DATA_DIR).getChildFile ("tono_700hz.mp3") });
+    check (waitForReferences (mp3, 1), "lettura MP3: " + mp3.takeReferenceError());
+
+    if (const auto all = mp3.getReferences(); all.size() == 1)
+        check (all[0].lossyFormat == "MP3" && all[0].measurement.spectrum.shares ({ 20, 500, 1000, 20000 })[1] > 0.99, "contenuto MP3");
+   #endif
+
+    // Chiudere durante un'analisi non deve bloccare né far cadere il plugin.
+    ClipMeterProcessor closing;
+    closing.addReferenceFiles ({ wav.getFile(), flac.getFile(), wav.getFile() });
+}
+
+void testRealtimeSpectrum()
+{
+    // In tempo reale lo spettro si calcola nel thread condiviso.
+    ClipMeterProcessor p;
+    playSine (p, 0.5f, 1.0f);
+    const auto spectrum = p.getMeasurement().spectrum;
+    check (spectrum.isValid && spectrum.shares ({ 20, 40, 80, 20000 })[1] > 0.99, "spettro in tempo reale");
+    p.resetMeasurement();
+    check (! p.getMeasurement().spectrum.isValid, "reset dello spettro");
+}
+
+void testEdges()
+{
+    const auto parse = [] (const char* text) { return SpectrumPage::parseEdges (text); };
+    check (parse ("20, 60, 250, 2k, 20k") == std::vector<double> ({ 20, 60, 250, 2000, 20000 }), "confini");
+    check (parse ("20-1.5k-8000").size() == 3, "confini con trattini");
+    for (const auto* wrong : { "", "20", "100, 50", "20, abc", "5, 100", "20, 30k", "20, k" })
+        check (parse (wrong).empty(), juce::String ("confini non validi: ") + wrong);
+}
+
+void saveSpectrumImages (const juce::File& folder)
+{
+    ClipMeterProcessor p;
+    play (p, makeSong (44100.0, 5.0, 0.4f), 44100.0);
+    p.captureReference();
+    p.renameReference (p.getSelectedReference(), "Brano di riferimento");
+    p.resetMeasurement();
+    play (p, makeSong (48000.0, 5.0, 0.1f), 48000.0);
+    p.parameters.state.setProperty ("tab", 3, nullptr);
+    const auto selected = p.getSelectedReference();
+
+    for (const bool compare : { false, true })
+    {
+        p.selectReference (compare ? selected : juce::String());
+        const std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditorAndMakeActive());
+        const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 2.0f);
+        const auto file = folder.getChildFile (compare ? "spectrum_compare.png" : "spectrum.png");
+        file.deleteFile();
+        juce::FileOutputStream stream (file);
+        check (juce::PNGImageFormat().writeImageToStream (image, stream), "immagine non salvata");
+        p.editorBeingDeleted (editor.get());
+    }
+}
+
 // Costo indicativo, solo stampato: dipende dalla macchina.
 void printCosts()
 {
@@ -307,6 +478,9 @@ int main (int argc, char** argv)
 
     ClipMeterProcessor measured, settings, scoped;
     testScope (scoped);
+    testReferences();
+    testRealtimeSpectrum();
+    testEdges();
     testMeasurement (measured);
     testSettings (settings);
 
@@ -318,6 +492,7 @@ int main (int argc, char** argv)
         saveEditorImage (settings, folder.getChildFile ("manual.png"), 0.6f);
         measured.parameters.state.setProperty ("tab", 1, nullptr);
         saveEditorImage (measured, folder.getChildFile ("loudness.png"), 0.7f);
+        saveSpectrumImages (folder);
         saveStereoImage (folder.getChildFile ("stereo.png"));
         printCosts();
     }

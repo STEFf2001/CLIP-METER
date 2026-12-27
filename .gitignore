@@ -6,3 +6,5 @@ build*/
 *.aiff
 *.flac
 *.mp3
+# Unica eccezione: un tono sintetico per provare la lettura degli MP3.
+!tests/data/tono_700hz.mp3

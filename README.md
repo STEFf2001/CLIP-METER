@@ -3,7 +3,7 @@
 Plugin Audio Unit per Logic Pro (macOS) dedicato al metering. È **passante**:
 l'uscita è identica all'ingresso e la latenza è 0.
 
-Versione attuale: 0.5.0, con le schede Clipping, Loudness e Stereo.
+Versione attuale: 0.6.0, con le schede Clipping, Loudness, Stereo e Spettro.
 
 ## Uso
 
@@ -68,6 +68,28 @@ dei bassi scende sotto una soglia: di base 0,5 sotto i 120 Hz, modificabile in
 fondo alla scheda. Tutto è calcolato dall'ultimo RESET, tranne il goniometro e la
 barra sotto, che mostrano il momento attuale. Nel goniometro il verticale è il
 mono e l'orizzontale la controfase.
+
+### Spettro e riferimenti
+
+Mostra lo spettro medio dall'ultimo RESET e lo confronta con un brano di
+riferimento. Per aggiungerne uno:
+
+- trascina un file sulla finestra, oppure premi **File...** (WAV, AIFF, FLAC,
+  MP3 e M4A);
+- premi **Cattura** per usare ciò che hai ascoltato dall'ultimo RESET.
+
+Da **Altro** puoi rinominare, esportare o eliminare il riferimento scelto. I
+riferimenti si salvano nel progetto Logic; quelli esportati (`.clipref`) si
+ricaricano in altri progetti come un normale file. Contengono solo le misure, non
+l'audio.
+
+Le bande si confrontano come quote dell'energia totale, quindi il volume non
+conta: +2 dB significa che quella banda pesa di più nel tuo brano. I confini si
+modificano scrivendoli nel campo; svuotandolo tornano quelli iniziali.
+
+Se il riferimento è in un formato con perdita compare un avviso: la compressione
+altera cime e acuti, quindi clip%, true peak e banda alta sono meno affidabili. Un
+WAV ricavato da un MP3 ha lo stesso problema ma non si può riconoscere.
 
 ## Installazione
 

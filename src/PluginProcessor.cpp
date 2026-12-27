@@ -34,6 +34,12 @@ ClipMeterProcessor::ClipMeterProcessor()
 {
 }
 
+ClipMeterProcessor::~ClipMeterProcessor()
+{
+    fileAnalyser.stop();
+    cancelPendingUpdate();
+}
+
 void ClipMeterProcessor::prepareToPlay (double sampleRate, int)
 {
     setLatencySamples (0);
@@ -48,6 +54,7 @@ void ClipMeterProcessor::prepareToPlay (double sampleRate, int)
             detector.prepare (sampleRate);
 
         stereo.prepare (sampleRate);
+        spectrum.prepare (sampleRate);
         loudness.prepare (sampleRate, channels);
         scope.prepare (sampleRate, channels);
         preparedSampleRate = sampleRate;
@@ -94,6 +101,10 @@ void ClipMeterProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mi
 
     if (channels == preparedChannels)
         loudness.process (audio.getArrayOfReadPointers(), audio.getNumSamples());
+
+    if (channels > 0)
+        spectrum.push (audio.getReadPointer (0), channels == 2 ? audio.getReadPointer (1) : nullptr,
+                       audio.getNumSamples(), ! isNonRealtime());
 
     if (channels == 2)
         stereo.process (audio.getReadPointer (0), audio.getReadPointer (1), audio.getNumSamples());
@@ -147,6 +158,7 @@ void ClipMeterProcessor::resetMeasurement()
 
     loudness.requestReset();
     stereo.requestReset();
+    spectrum.reset();
 }
 
 bool ClipMeterProcessor::applySuggestedCeiling()
@@ -163,6 +175,107 @@ bool ClipMeterProcessor::applySuggestedCeiling()
     return true;
 }
 
+Measurement ClipMeterProcessor::getMeasurement()
+{
+    const auto channels = juce::jlimit (1, maxChannels, getTotalNumInputChannels());
+    std::array<clipmeter::ClipResults, maxChannels> clips;
+
+    for (int ch = 0; ch < channels; ++ch)
+        clips[(size_t) ch] = getResults (ch);
+
+    auto m = Measurement::from (clips.data(), channels, getLoudness(), getStereo(), spectrum.getProfile());
+    m.sampleRate = preparedSampleRate;
+    return m;
+}
+
+//==============================================================================
+static const juce::Identifier referencesId { "References" }, selectedId { "selectedReference" }, referenceIdId { "id" };
+
+juce::ValueTree ClipMeterProcessor::referencesTree() const
+{
+    return juce::ValueTree (parameters.state).getOrCreateChildWithName (referencesId, nullptr);
+}
+
+std::vector<Reference> ClipMeterProcessor::getReferences() const
+{
+    std::vector<Reference> result;
+
+    for (const auto& child : referencesTree())
+        if (Reference r; Reference::fromValueTree (child, r))
+            result.push_back (std::move (r));
+
+    return result;
+}
+
+juce::String ClipMeterProcessor::getSelectedReference() const
+{
+    return parameters.state[selectedId].toString();
+}
+
+void ClipMeterProcessor::selectReference (const juce::String& id)
+{
+    parameters.state.setProperty (selectedId, id, nullptr);
+    ++referencesVersion;
+}
+
+void ClipMeterProcessor::renameReference (const juce::String& id, const juce::String& name)
+{
+    if (auto child = referencesTree().getChildWithProperty (referenceIdId, id); child.isValid() && name.trim().isNotEmpty())
+        child.setProperty ("name", name.trim().substring (0, 100), nullptr);
+
+    ++referencesVersion;
+}
+
+void ClipMeterProcessor::removeReference (const juce::String& id)
+{
+    auto tree = referencesTree();
+    tree.removeChild (tree.getChildWithProperty (referenceIdId, id), nullptr);
+    selectReference ({});
+}
+
+void ClipMeterProcessor::addReference (const Reference& reference)
+{
+    referencesTree().appendChild (reference.toValueTree(), nullptr);
+    selectReference (reference.id);
+}
+
+bool ClipMeterProcessor::captureReference()
+{
+    Reference r;
+    r.measurement = getMeasurement();
+
+    if (! r.measurement.spectrum.isValid || ! Measurement::isValid (r.measurement.lufs))
+        return false;
+
+    int number = 1;
+    const auto nameFor = [&] { return "Cattura " + juce::String (number); };
+
+    while (referencesTree().getChildWithProperty ("name", nameFor()).isValid())
+        ++number;
+
+    r.id = juce::Uuid().toString();
+    r.name = nameFor();
+    addReference (r);
+    return true;
+}
+
+void ClipMeterProcessor::addReferenceFiles (const juce::Array<juce::File>& files)
+{
+    referenceError.clear();
+    fileAnalyser.add (files);
+}
+
+void ClipMeterProcessor::collectFinishedReferences()
+{
+    const auto finished = fileAnalyser.takeFinished();
+
+    for (const auto& reference : finished.references)
+        addReference (reference);
+
+    if (! finished.errors.isEmpty())
+        referenceError = finished.errors.joinIntoString ("; ");
+}
+
 void ClipMeterProcessor::getStateInformation (juce::MemoryBlock& destination)
 {
     if (const auto xml = parameters.copyState().createXml())
@@ -173,7 +286,10 @@ void ClipMeterProcessor::setStateInformation (const void* data, int size)
 {
     if (const auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (parameters.state.getType()))
+        {
             parameters.replaceState (juce::ValueTree::fromXml (*xml));
+            ++referencesVersion;
+        }
 }
 
 juce::AudioProcessorEditor* ClipMeterProcessor::createEditor()

@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Binario universale")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "macOS minimo")
 
-project(ClipMeter VERSION 0.5.0 LANGUAGES C CXX)
+project(ClipMeter VERSION 0.6.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,7 +18,8 @@ FetchContent_Declare(JUCE
 FetchContent_MakeAvailable(JUCE)
 
 # Motore di misura: C++ puro, senza JUCE né interfaccia.
-add_library(ClipMeterEngine STATIC engine/ClipDetector.cpp engine/LoudnessMeter.cpp engine/StereoMeter.cpp)
+add_library(ClipMeterEngine STATIC engine/ClipDetector.cpp engine/LoudnessMeter.cpp engine/StereoMeter.cpp
+    engine/SpectrumAnalyser.cpp)
 target_include_directories(ClipMeterEngine PUBLIC engine)
 set_target_properties(ClipMeterEngine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
@@ -42,11 +43,15 @@ juce_add_plugin(ClipMeter
 
 target_sources(ClipMeter PRIVATE
     src/ClipPage.cpp
+    src/FileAnalyser.cpp
     src/LoudnessPage.cpp
     src/PluginEditor.cpp
     src/PluginProcessor.cpp
+    src/Reference.cpp
     src/ScopeFeed.cpp
     src/ScopeViews.cpp
+    src/SpectrumPage.cpp
+    src/SpectrumRunner.cpp
     src/StereoPage.cpp)
 
 target_compile_definitions(ClipMeter PUBLIC
@@ -69,6 +74,7 @@ target_include_directories(ClipMeterTests PRIVATE
     src $<TARGET_PROPERTY:ClipMeter,INCLUDE_DIRECTORIES>)
 target_compile_definitions(ClipMeterTests PRIVATE
     $<TARGET_PROPERTY:ClipMeter,COMPILE_DEFINITIONS>)
+target_compile_definitions(ClipMeterTests PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 target_link_libraries(ClipMeterTests PRIVATE ClipMeter)
 add_test(NAME plugin COMMAND ClipMeterTests)
 
@@ -84,3 +90,7 @@ add_test(NAME loudness COMMAND LoudnessTests)
 add_executable(StereoTests tests/StereoTests.cpp)
 target_link_libraries(StereoTests PRIVATE ClipMeterEngine)
 add_test(NAME stereo COMMAND StereoTests)
+
+add_executable(SpectrumTests tests/SpectrumTests.cpp)
+target_link_libraries(SpectrumTests PRIVATE ClipMeterEngine)
+add_test(NAME spectrum COMMAND SpectrumTests)

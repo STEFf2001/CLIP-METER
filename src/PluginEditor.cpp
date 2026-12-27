@@ -8,7 +8,7 @@ const juce::Identifier tabProperty { "tab" };
 }
 
 ClipMeterEditor::ClipMeterEditor (ClipMeterProcessor& p)
-    : AudioProcessorEditor (p), owner (p), clipPage (p), loudnessPage (p), stereoPage (p)
+    : AudioProcessorEditor (p), owner (p), clipPage (p), loudnessPage (p), stereoPage (p), spectrumPage (p)
 {
     setOpaque (true);
 
@@ -21,7 +21,7 @@ ClipMeterEditor::ClipMeterEditor (ClipMeterProcessor& p)
         addAndMakeVisible (button);
     };
 
-    const char* names[numTabs] { "Clipping", "Loudness", "Stereo" };
+    const char* names[numTabs] { "Clipping", "Loudness", "Stereo", "Spettro" };
 
     for (int tab = 0; tab < numTabs; ++tab)
     {
@@ -50,6 +50,7 @@ ClipMeterEditor::ClipMeterEditor (ClipMeterProcessor& p)
     addChildComponent (clipPage);
     addChildComponent (loudnessPage);
     addChildComponent (stereoPage);
+    addChildComponent (spectrumPage);
     clipPage.onHeightChange = [this] { updateSize(); };
     showTab (juce::jlimit (0, numTabs - 1, (int) owner.parameters.state.getProperty (tabProperty, 0)));
 
@@ -76,6 +77,8 @@ void ClipMeterEditor::update (bool includingNumbers)
 
         if (currentTab == loudnessTab)
             loudnessPage.update();
+        else if (currentTab == spectrumTab)
+            spectrumPage.update();
     }
 }
 
@@ -88,7 +91,7 @@ void ClipMeterEditor::updateDuration()
 
     const auto total = (int) seconds;
     duration.setText (seconds > 0.0 ? "Totale su " + juce::String (total / 60) + ":"
-                                          + juce::String (total % 60).paddedLeft ('0', 2) + " dall'ultimo RESET"
+                                          + juce::String (total % 60).paddedLeft ('0', 2)
                                     : juce::String(),
                       juce::dontSendNotification);
 }
@@ -104,6 +107,7 @@ void ClipMeterEditor::showTab (int tab)
     clipPage.setVisible (tab == clippingTab);
     loudnessPage.setVisible (tab == loudnessTab);
     stereoPage.setVisible (tab == stereoTab);
+    spectrumPage.setVisible (tab == spectrumTab);
     owner.scope.setGoniometerEnabled (tab == stereoTab);
     updateSize();
     update (true);
@@ -113,7 +117,8 @@ void ClipMeterEditor::updateSize()
 {
     const auto pageHeight = currentTab == clippingTab ? clipPage.getPreferredHeight()
                           : currentTab == loudnessTab ? LoudnessPage::preferredHeight
-                                                      : StereoPage::preferredHeight;
+                          : currentTab == stereoTab   ? StereoPage::preferredHeight
+                                                      : SpectrumPage::preferredHeight;
     setSize (editorWidth, 2 * marginY + headerHeight + tabsHeight + tabsGap + pageHeight);
     resized();
 }
@@ -126,7 +131,7 @@ void ClipMeterEditor::resized()
     auto row = area.removeFromTop (tabsHeight);
 
     for (auto& button : tabButtons)
-        button.setBounds (row.removeFromLeft (80));
+        button.setBounds (row.removeFromLeft (72));
 
     resetButton.setBounds (row.removeFromRight (80));
     row.removeFromRight (6);
@@ -136,6 +141,28 @@ void ClipMeterEditor::resized()
     clipPage.setBounds (area);
     loudnessPage.setBounds (area);
     stereoPage.setBounds (area);
+    spectrumPage.setBounds (area);
+}
+
+bool ClipMeterEditor::isInterestedInFileDrag (const juce::StringArray& paths)
+{
+    for (const auto& path : paths)
+        if (FileAnalyser::canRead (juce::File (path)))
+            return true;
+
+    return false;
+}
+
+void ClipMeterEditor::filesDropped (const juce::StringArray& paths, int, int)
+{
+    juce::Array<juce::File> files;
+
+    for (const auto& path : paths)
+        if (const juce::File file (path); FileAnalyser::canRead (file))
+            files.add (file);
+
+    owner.addReferenceFiles (files);
+    showTab (spectrumTab);
 }
 
 void ClipMeterEditor::paint (juce::Graphics& g)
