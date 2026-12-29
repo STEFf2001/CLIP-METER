@@ -46,6 +46,9 @@ jobs:
       - name: Firma ad-hoc e controllo del binario universale
         run: |
           COMPONENT="$PWD/build/ClipMeter_artefacts/Release/AU/ClipMeter.component"
+          # La licenza accompagna ogni copia; va aggiunta prima della firma.
+          mkdir -p "$COMPONENT/Contents/Resources"
+          cp LICENSE "$COMPONENT/Contents/Resources/LICENSE"
           codesign --force --deep --sign - "$COMPONENT"
           codesign --verify --deep --strict --verbose=2 "$COMPONENT"
           lipo "$COMPONENT/Contents/MacOS/ClipMeter" -verify_arch arm64 x86_64

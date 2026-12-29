@@ -137,9 +137,19 @@ La build avviene su GitHub Actions a ogni push: non serve Xcode. Il workflow
 compila per Apple Silicon e Intel, esegue i test, valida il plugin con `auval`
 e pubblica lo zip.
 
-## Licenza di JUCE
+## Licenza
 
-Il plugin usa [JUCE](https://juce.com) 9, che ha una doppia licenza: AGPLv3
-oppure licenza commerciale JUCE. **Prima di distribuire il plugin ad altri,
-controlla i [termini di licenza](https://juce.com/legal/juce-9-licence/)** e
-scegli quale delle due applicare.
+Copyright (C) 2026 steff2001
+
+Clip Meter è software libero: puoi ridistribuirlo e modificarlo secondo i
+termini della GNU Affero General Public License, versione 3, pubblicata dalla
+Free Software Foundation. È distribuito nella speranza che sia utile, ma **senza
+alcuna garanzia**. Il testo completo è in [LICENSE](LICENSE) e dentro il plugin, in
+`Contents/Resources`.
+
+In pratica, chi ridistribuisce il plugin, anche modificato, deve mantenere la
+stessa licenza e rendere disponibile il codice sorgente.
+
+Il plugin usa [JUCE](https://juce.com) 9 secondo la sua licenza AGPLv3. JUCE
+contiene a sua volta componenti di terzi, elencati con le rispettive licenze in
+[JUCE.spdx.json](https://github.com/juce-framework/JUCE/blob/9.0.7/JUCE.spdx.json).
